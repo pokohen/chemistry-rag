@@ -30,13 +30,13 @@ def test_sse_event_order_and_format(tmp_path, monkeypatch):
         ("text", {"delta": "두 개", "turn": 2}), ("citations", [{"number": 1}]),
         ("verify", {"status": "running"}),
         ("verify", {"status": "done", "overall": "ok", "claims": [], "usage": {}, "elapsed": 0.1}),
-        ("usage", {"turns": 2, "settings": {"image_mode": "tool", "verify": True, "translate": True, "k": 4}}),
+        ("usage", {"turns": 2, "settings": {"image_mode": "tool", "verify": True, "retrieval_mode": "translate", "k": 4}}),
         ("done", {}),
     ]
 
     def fake(conn, config, embedder, question, cancelled):
         assert config.image_mode == "tool" and config.final_k == 4
-        assert config.query_translate == "on" and question == "산소?"
+        assert config.retrieval_mode == "translate" and question == "산소?"
         assert config.verify == "on"
         assert not cancelled.is_set()
         for kind, data in expected:
@@ -73,7 +73,7 @@ def test_history_limits_and_original_indices():
     assert index == 6 and len(item.answer) + len(item.question) == 8000
 
 
-SAME = {"image_mode": "off", "verify": False, "translate": False, "k": 6}
+SAME = {"image_mode": "off", "verify": False, "retrieval_mode": "basic", "k": 6}
 
 
 @pytest.mark.parametrize("settings,force,reused", [
@@ -100,10 +100,10 @@ def test_duplicate_skip_and_bypasses(tmp_path, monkeypatch, settings, force, reu
         pytest.fail("Unexpected retrieval")
 
     monkeypatch.setattr("rag.api.answer_events", answer)
-    monkeypatch.setattr("rag.generate.retrieve", unexpected_retrieval)
+    monkeypatch.setattr("rag.generate.bilingual_retrieve", unexpected_retrieval)
     with TestClient(create_app(config_for(tmp_path), FixedEmbedder())) as client:
         response = client.post("/api/ask", json={
-            "question": "current", "image_mode": "off", "verify": False, "translate": False, "k": 6,
+            "question": "current", "image_mode": "off", "verify": False, "retrieval_mode": "basic", "k": 6,
             "force": force,
             "history": [{"question": "skipped", "answer": ""},
                         {"question": "previous", "answer": "answer", "image_mode": "off", "settings": settings}],
@@ -169,7 +169,8 @@ def test_health_reports_only_credential_presence(tmp_path, monkeypatch):
     with TestClient(create_app(config_for(tmp_path), FakeEmbedder())) as client:
         response = client.get("/api/health")
         assert response.json() == {"ok": True, "documents": 0, "chunks": 0,
-                                   "embed_model": "fake", "credentials": True}
+                                   "embed_model": "fake", "credentials": True,
+                                   "defaults": {"image_mode": "auto", "verify": True, "retrieval_mode": "basic", "k": 6}}
         assert key not in response.text
         assert "npm run build" in client.get("/").text
 
@@ -274,3 +275,32 @@ def test_frontend_cache_headers(tmp_path):
         assert client.get("/").headers["cache-control"] == "no-cache"
         assert client.get("/some/route").headers["cache-control"] == "no-cache"
         assert "immutable" in client.get("/assets/index-abc123.js").headers["cache-control"]
+
+
+def test_old_settings_shape_is_context_but_never_a_duplicate(tmp_path, monkeypatch):
+    calls = []
+
+    def answer(conn, config, embedder, question, cancelled, *, history):
+        calls.append(history)
+        yield {"type": "done", "data": {}}
+
+    monkeypatch.setattr("rag.api.answer_events", answer)
+    with TestClient(create_app(config_for(tmp_path), FakeEmbedder())) as client:
+        response = client.post("/api/ask", json={
+            "question": "same", "history": [{"question": "same", "answer": "a",
+                                              "settings": {"image_mode": "auto", "verify": True, "translate": False, "k": 6}}],
+        })
+    assert response.status_code == 200
+    assert calls == [[("same", "a")]]  # answered again, with the old exchange as context
+
+
+def test_answers_after_a_retrieval_fallback_are_not_offered_for_reuse(tmp_path, monkeypatch):
+    def answer(conn, config, embedder, question, cancelled, **_):
+        yield {"type": "usage", "data": {"turns": 1, "retrieval": {"fallbacks": ["rerank"]}}}
+        yield {"type": "done", "data": {}}
+
+    monkeypatch.setattr("rag.api.answer_events", answer)
+    with TestClient(create_app(config_for(tmp_path), FakeEmbedder())) as client:
+        frames = client.post("/api/ask", json={"question": "q"}).text.strip().split("\n\n")
+    usage = json.loads(frames[0].splitlines()[1][6:])
+    assert usage["settings"] is None

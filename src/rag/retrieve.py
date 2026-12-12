@@ -22,6 +22,10 @@ class Hit:
     bm25_rank: int | None
     vec_rank: int | None
     rrf: float
+    # Set by bilingual retrieval / rerank (R4); None otherwise.
+    rrf_rank: int | None = None
+    rerank_score: int | None = None
+    rerank_rank: int | None = None
 
 
 def fts_query(question: str) -> str:
@@ -38,30 +42,26 @@ def reciprocal_rank_fusion(*rankings: list[int]) -> dict[int, float]:
     return dict(scores)
 
 
-def retrieve(
-    conn: sqlite3.Connection,
-    config: Config,
-    embedder: Embedder,
-    question: str,
-    english_keywords: str = "",
-) -> list[Hit]:
-    if min(config.bm25_k, config.vec_k, config.final_k) < 1:
-        raise ValueError("Retrieval limits must be positive.")
+def check_index(conn: sqlite3.Connection, embedder: Embedder) -> bool:
+    """Raise if the index uses other embeddings; return False if it is empty."""
     model = dict(conn.execute("SELECT key, value FROM meta"))
     if model.get("embed_model") != embedder.model or model.get("embed_dim") != str(embedder.dim):
         raise ValueError("The database uses different embeddings. Reset and reindex before searching.")
-    if not conn.execute("SELECT 1 FROM chunks LIMIT 1").fetchone():
-        return []
+    return conn.execute("SELECT 1 FROM chunks LIMIT 1").fetchone() is not None
 
-    query = fts_query(f"{question} {english_keywords}")
+
+def ranked_lists(conn: sqlite3.Connection, config: Config, embedder: Embedder,
+                 query: str, extra_terms: str = "") -> tuple[list[int], list[int]]:
+    """Keyword (BM25) and vector rankings of chunk ids for one query."""
+    terms = fts_query(f"{query} {extra_terms}")
     lexical = [
         row[0] for row in conn.execute(
             """SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ?
                ORDER BY bm25(chunks_fts), rowid LIMIT ?""",
-            (query, config.bm25_k),
+            (terms, config.bm25_k),
         )
-    ] if query else []
-    vector = sqlite_vec.serialize_float32(embedder.embed([question])[0])
+    ] if terms else []
+    vector = sqlite_vec.serialize_float32(embedder.embed([query])[0])
     semantic = [
         row[0] for row in conn.execute(
             """SELECT chunk_id, distance FROM chunks_vec
@@ -69,18 +69,48 @@ def retrieve(
             (vector, config.vec_k),
         )
     ]
-    scores = reciprocal_rank_fusion(lexical, semantic)
-    bm25_ranks = {chunk_id: rank for rank, chunk_id in enumerate(lexical, 1)}
-    vec_ranks = {chunk_id: rank for rank, chunk_id in enumerate(semantic, 1)}
+    return lexical, semantic
 
+
+def fuse(conn: sqlite3.Connection, lists: list[tuple[list[int], list[int]]], limit: int) -> list[Hit]:
+    """RRF over every keyword and vector list; ranks shown are the best per kind."""
+    scores = reciprocal_rank_fusion(*(ranking for pair in lists for ranking in pair))
+
+    def best(kind: int) -> dict[int, int]:
+        ranks: dict[int, int] = {}
+        for pair in lists:
+            for rank, chunk_id in enumerate(pair[kind], 1):
+                ranks[chunk_id] = min(rank, ranks.get(chunk_id, rank))
+        return ranks
+
+    bm25_ranks, vec_ranks = best(0), best(1)
     hits = []
-    for chunk_id in sorted(scores, key=lambda key: (-scores[key], key))[:config.final_k]:
-        row = conn.execute(
+    order = sorted(scores, key=lambda key: (-scores[key], key))[:limit]
+    for position, chunk_id in enumerate(order, 1):
+        chunk_text, locator, document_id, source = conn.execute(
             """SELECT c.text, c.locator, d.id, d.source_path FROM chunks AS c
                JOIN documents AS d ON d.id = c.document_id WHERE c.id = ?""",
             (chunk_id,),
         ).fetchone()
-        chunk_text, locator, document_id, source = row
         hits.append(Hit(chunk_id, chunk_text, json.loads(locator), document_id, Path(source).name,
-                        bm25_ranks.get(chunk_id), vec_ranks.get(chunk_id), scores[chunk_id]))
+                        bm25_ranks.get(chunk_id), vec_ranks.get(chunk_id), scores[chunk_id], position))
     return hits
+
+
+def retrieve(
+    conn: sqlite3.Connection,
+    config: Config,
+    embedder: Embedder,
+    question: str,
+    english: str = "",
+    limit: int | None = None,
+) -> list[Hit]:
+    """Hybrid retrieval; with `english`, the English rendering is searched too."""
+    if min(config.bm25_k, config.vec_k, config.final_k) < 1:
+        raise ValueError("Retrieval limits must be positive.")
+    if not check_index(conn, embedder):
+        return []
+    lists = [ranked_lists(conn, config, embedder, question)]
+    if english and english.strip() != question.strip():
+        lists.append(ranked_lists(conn, config, embedder, english))
+    return fuse(conn, lists, limit or config.final_k)

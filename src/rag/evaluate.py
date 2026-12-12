@@ -243,7 +243,7 @@ def run_evaluation(args):
         raise ValueError("The local evaluation index is missing.")
     items = [item for item in golden if item["id"] in ids][:args.limit]
     settings = {key: getattr(config, key) for key in
-                ("final_k", "bm25_k", "vec_k", "image_pages", "verify", "query_translate", "embed_model")}
+                ("final_k", "bm25_k", "vec_k", "image_pages", "verify", "retrieval_mode", "embed_model")}
     work = {"ids": [item["id"] for item in items], "modes": modes, "no_answer": no_answer,
             "config": settings, "index": str(config.db_path.resolve())}
     timestamp = datetime.now(timezone.utc).isoformat(timespec="microseconds")

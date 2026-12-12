@@ -20,7 +20,7 @@ import pymupdf
 from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from rag.config import Config
 from rag.db import allocate_document_id, open_db
@@ -41,13 +41,13 @@ class AnswerSettings(BaseModel):
     """The settings an answer was actually produced with (R03)."""
     image_mode: ImageMode
     verify: bool
-    translate: bool
+    retrieval_mode: Literal["basic", "translate", "rerank"]
     k: int
 
 
 def resolved_settings(options: Config) -> AnswerSettings:
     return AnswerSettings(image_mode=options.image_mode, verify=options.verify == "on",
-                          translate=options.query_translate == "on", k=options.final_k)
+                          retrieval_mode=options.retrieval_mode, k=options.final_k)
 
 
 def clip_answer(answer: str, limit: int) -> str:
@@ -68,6 +68,18 @@ class HistoryExchange(BaseModel):
     settings: AnswerSettings | None = None
     status: Literal["done", "refusal", "error"] = "done"
 
+    @field_validator("settings", mode="before")
+    @classmethod
+    def unknown_settings_are_not_reusable(cls, value):
+        # Settings from an older client (e.g. with "translate") stay valid
+        # context but never make the exchange a duplicate candidate.
+        if value is None or isinstance(value, AnswerSettings):
+            return value
+        try:
+            return AnswerSettings.model_validate(value)
+        except ValidationError:
+            return None
+
     @field_validator("question", "answer", mode="before")
     @classmethod
     def trim_text(cls, value, info):
@@ -80,7 +92,8 @@ class HistoryExchange(BaseModel):
 class AskBody(BaseModel):
     question: str = Field(min_length=1, max_length=8000)
     image_mode: ImageMode | None = None
-    translate: bool | Literal["on", "off"] | None = None
+    retrieval_mode: Literal["basic", "translate", "rerank"] | None = None
+    translate: bool | Literal["on", "off"] | None = None  # older clients: on means "translate"
     verify: bool | Literal["on", "off"] | None = None
     k: int | None = Field(default=None, ge=3, le=10)
     history: list[HistoryExchange] = Field(default_factory=list)
@@ -191,7 +204,8 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
         except Exception:
             credentials = False
         return {"ok": True, "documents": documents, "chunks": chunks,
-                "embed_model": encoder.model, "credentials": credentials}
+                "embed_model": encoder.model, "credentials": credentials,
+                "defaults": resolved_settings(config).model_dump()}
 
     @app.get("/api/search")
     def search(q: str = Query(min_length=1, max_length=8000), k: int | None = Query(None, ge=3, le=10)):
@@ -209,7 +223,8 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
         translate = body.translate
         options = replace(
             config, final_k=body.k or config.final_k, image_mode=body.image_mode or config.image_mode,
-            query_translate=config.query_translate if translate is None else ("on" if translate in (True, "on") else "off"),
+            retrieval_mode=body.retrieval_mode or (
+                config.retrieval_mode if translate is None else ("translate" if translate in (True, "on") else "basic")),
             verify=config.verify if body.verify is None else ("on" if body.verify in (True, "on") else "off"),
         )
         history = trim_history(body.history)
@@ -253,7 +268,11 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                             if cancelled.is_set():
                                 break
                             if event["type"] == "usage":
-                                event = {**event, "data": {**event["data"], "settings": settings.model_dump()}}
+                                # An answer made after a translate/rerank fallback is not what
+                                # these settings normally produce, so it is not offered for reuse.
+                                degraded = bool(event["data"].get("retrieval", {}).get("fallbacks"))
+                                event = {**event, "data": {**event["data"],
+                                                           "settings": None if degraded else settings.model_dump()}}
                             publish(event)
                 except anthropic.APIStatusError as exc:
                     publish({"type": "error", "data": {"message": f"Claude 요청 실패 (HTTP {exc.status_code})"}})

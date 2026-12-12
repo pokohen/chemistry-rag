@@ -42,7 +42,9 @@ function revealFocusedLink(event: FocusEvent) {
         :aria-pressed="selected" @click="emit('select')">출처 보기</button>
     </div>
     <p v-if="active && !entry.notice" class="activity" role="status">
-      {{ entry.viewing ? `p${entry.viewing.page} 페이지를 보는 중…` : entry.answer ? '답변 작성 중…' : '문서에서 근거를 찾는 중…' }}
+      {{ entry.viewing ? `p${entry.viewing.page} 페이지를 보는 중…` : entry.answer ? '답변 작성 중…'
+        : entry.retrieval?.status === 'running' ? (entry.retrieval.mode === 'rerank' ? '찾은 결과를 관련도로 다시 정렬하는 중…' : '영어 질문으로도 함께 찾는 중…')
+        : '문서에서 근거를 찾는 중…' }}
     </p>
     <div v-if="entry.answer" :id="`answer-text-${entry.id}`" class="answer-viewport"
       :class="{ collapsed }">

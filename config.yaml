@@ -6,7 +6,8 @@ embed_dim: 1024
 bm25_k: 20
 vec_k: 20
 final_k: 6
-query_translate: "off"
+retrieval_mode: rerank  # basic | translate | rerank — rerank chosen by eval (docs/verification/R4-report.md)
+rerank_candidates: 30
 image_mode: "auto"
 image_pages: 3
 verify: "on"

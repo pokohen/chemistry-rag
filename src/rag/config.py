@@ -18,7 +18,9 @@ class Config:
     bm25_k: int = 20
     vec_k: int = 20
     final_k: int = 6
-    query_translate: str = "off"
+    retrieval_mode: str = "basic"  # basic | translate | rerank (R4)
+    rerank_candidates: int = 30
+    rerank_excerpt_tokens: int = 350  # text per candidate sent to the reranker
     image_mode: str = "auto"
     image_pages: int = 3
     verify: str = "on"
@@ -28,7 +30,16 @@ class Config:
     def load(cls, path: Path = Path("config.yaml")) -> "Config":
         values = yaml.safe_load(path.read_text(encoding="utf-8"))
         values["db_path"] = path.parent / values["db_path"]
-        for name in ("query_translate", "images", "verify"):
+        legacy_translate = values.pop("query_translate", None)
+        if legacy_translate in (True, "on") and "retrieval_mode" not in values:
+            values["retrieval_mode"] = "translate"  # the old keyword translation became a mode
+        if values.get("retrieval_mode", "basic") not in {"basic", "translate", "rerank"}:
+            raise ValueError("retrieval_mode must be basic, translate or rerank.")
+        if not 1 <= int(values.get("final_k", 6)) <= 20:
+            raise ValueError("final_k must be between 1 and 20.")
+        if not 1 <= int(values.get("rerank_candidates", 30)) <= 60:
+            raise ValueError("rerank_candidates must be between 1 and 60 (the reranked pool size).")
+        for name in ("images", "verify"):
             if name in values and isinstance(values[name], bool):
                 values[name] = "on" if values[name] else "off"
             if name in values and values[name] not in {"on", "off"}:

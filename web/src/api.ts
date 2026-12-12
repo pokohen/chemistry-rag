@@ -1,9 +1,10 @@
 export type ImageMode = 'off' | 'auto' | 'tool'
+export type RetrievalMode = 'basic' | 'translate' | 'rerank'
 /** The settings an answer was actually produced with, echoed by the server. */
 export interface AnswerSettings {
   image_mode: ImageMode
   verify: boolean
-  translate: boolean
+  retrieval_mode: RetrievalMode
   k: number
 }
 export interface HistoryExchange {
@@ -48,11 +49,29 @@ export interface Hit {
   bm25_rank: number | null
   vec_rank: number | null
   rrf: number
+  rrf_rank?: number | null
+  rerank_score?: number | null
+  rerank_rank?: number | null
 }
+
+/** How the hits were found: the English rendering and the cost of translate/rerank. */
+export interface RetrievalReport {
+  mode: RetrievalMode
+  english: string
+  translate_ms: number
+  rerank_ms: number
+  /** Stages that failed and were bypassed, e.g. ["rerank"]. */
+  fallbacks: string[]
+  usage: Record<string, Record<string, number>>
+}
+export type Retrieval =
+  | { status: 'running'; mode: RetrievalMode }
+  | ({ status: 'done' } & RetrievalReport)
 
 export interface Usage {
   duplicate?: boolean
-  settings?: AnswerSettings
+  settings?: AnswerSettings | null
+  retrieval?: RetrievalReport
   turns: number
   viewed: PageView[]
   input_tokens: number
@@ -78,6 +97,7 @@ export type Verification =
 
 type EventData = {
   duplicate: { index: number; similarity: number }
+  retrieval: Retrieval
   hits: Hit[]
   page_view: PageView
   text: { delta: string; turn: number }
@@ -100,7 +120,7 @@ export const pageUrl = (page: Page) => `/api/pages/${page.document_id}/${page.pa
 export const pageAlt = (page: Page) => `${page.file} p${page.page}`
 
 export async function ask(
-  body: { question: string; image_mode: ImageMode; translate: boolean; verify: boolean; k: number;
+  body: { question: string; image_mode: ImageMode; retrieval_mode: RetrievalMode; verify: boolean; k: number;
     history?: HistoryExchange[]; force?: boolean },
   signal: AbortSignal,
   receive: (event: AskEvent) => void,

@@ -17,7 +17,8 @@ from PIL import Image
 
 from rag.config import Config
 from rag.embed import Embedder
-from rag.retrieve import Hit, retrieve
+from rag.rerank import bilingual_retrieve
+from rag.retrieve import Hit
 from rag.verify import ERROR_MESSAGE, USAGE_FIELDS, verify_answer
 
 
@@ -64,19 +65,6 @@ def claude_client(**options) -> anthropic.Anthropic:
         client.close()
         raise ValueError("Claude credentials are unavailable. Set ANTHROPIC_API_KEY or run ant auth login.")
     return client
-
-
-def translate_query(client: anthropic.Anthropic, question: str) -> str:
-    message = client.messages.create(
-        model="claude-haiku-5-5",
-        max_tokens=200,
-        output_config={"effort": "low"},
-        system="Return only a short list of English search keywords for the question.",
-        messages=[{"role": "user", "content": question}],
-    )
-    if message.stop_reason == "refusal":
-        return ""
-    return " ".join(block.text for block in message.content if block.type == "text")
 
 
 def page_range(hit: Hit) -> tuple[int, int]:
@@ -351,11 +339,18 @@ def answer_events(
 ) -> Iterator[AnswerEvent]:
     cancelled = cancelled if cancelled is not None else Event()
     with (claude_client() if client is None else nullcontext(client)) as client:
-        keywords = translate_query(client, question) if config.query_translate == "on" else ""
+        mode = config.retrieval_mode
+        if mode != "basic":
+            yield {"type": "retrieval", "data": {"status": "running", "mode": mode}}
         if cancelled.is_set():
             return
-        with conn:
-            conn.execute("BEGIN")
-            hits = retrieve(conn, config, embedder, question, keywords)
+        hits, report = bilingual_retrieve(conn, config, embedder, question, client, mode, cancelled)
+        if cancelled.is_set():
+            return
+        if mode != "basic":
+            yield {"type": "retrieval", "data": {"status": "done", **report}}
         yield {"type": "hits", "data": [asdict(hit) for hit in hits]}
-        yield from generate(client, conn, hits, question, config, cancelled, history=history)
+        for event in generate(client, conn, hits, question, config, cancelled, history=history):
+            if event["type"] == "usage" and mode != "basic":
+                event = {**event, "data": {**event["data"], "retrieval": report}}
+            yield event

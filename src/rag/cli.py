@@ -15,8 +15,9 @@ from rag.config import Config
 from rag.db import open_db
 from rag.embed import BgeM3Embedder, FakeEmbedder
 from rag.evaluate import evaluation_arguments, run_evaluation
-from rag.generate import answer_events, document_title
+from rag.generate import claude_client, answer_events, document_title
 from rag.ingest import ingest_pdf
+from rag.rerank import bilingual_retrieve
 from rag.retrieve import Hit, retrieve
 from rag.verify import VERDICT_LABELS
 
@@ -59,6 +60,7 @@ def print_hits(hits: list[Hit], show_text: bool = False) -> None:
         print(
             f"{rank}. {document_title(hit)} | chunk={hit.chunk_id} "
             f"bm25_rank={hit.bm25_rank or '-'} vec_rank={hit.vec_rank or '-'} rrf={hit.rrf:.6f}"
+            + (f" rerank={hit.rerank_score} (rrf #{hit.rrf_rank})" if hit.rerank_score is not None else "")
         )
         if show_text:
             print(hit.text)
@@ -76,12 +78,18 @@ def main() -> int:
     serve.add_argument("--reload", action="store_true")
     search = commands.add_parser("search")
     search.add_argument("question")
+    compare = commands.add_parser("eval-retrieval", help="Compare basic / translate / rerank retrieval.")
+    compare.add_argument("--golden", default="eval/golden.jsonl,eval/golden_crosslang.jsonl")
+    compare.add_argument("--config", type=Path, default=Path("config.yaml"))
+    compare.add_argument("--out", type=Path, default=Path("eval/reports"))
+    compare.add_argument("--limit", type=int)
     ask = commands.add_parser("ask")
     ask.add_argument("question")
     image_options = ask.add_mutually_exclusive_group()
     image_options.add_argument("--images", choices=("on", "off"))
     image_options.add_argument("--image-mode", choices=("off", "auto", "tool"))
-    ask.add_argument("--translate", choices=("on", "off"))
+    for command in (ask, search):
+        command.add_argument("--retrieval", choices=("basic", "translate", "rerank"))
     ask.add_argument("--verify", choices=("on", "off"))
     ask.add_argument("--k", type=int)
     ask.add_argument("--show-chunks", action="store_true")
@@ -96,6 +104,11 @@ def main() -> int:
             import uvicorn
 
             uvicorn.run("rag.api:create_app", factory=True, port=args.port, reload=args.reload)
+            return 0
+        if args.command == "eval-retrieval":
+            from rag.eval_retrieval import run as compare_retrieval
+            directory = compare_retrieval(args.config, [Path(p) for p in args.golden.split(",")], args.out, args.limit)
+            print(f"Report: {directory}")
             return 0
         if args.command == "eval":
             return run_evaluation(args)
@@ -122,16 +135,29 @@ def main() -> int:
                 raise ValueError("No index found. Ingest PDFs before searching.")
             embedder = BgeM3Embedder(config.embed_model)
             with closing(open_db(config.db_path, embedder.model, config.embed_dim)) as conn:
+                if args.retrieval:
+                    config = replace(config, retrieval_mode=args.retrieval)
                 if args.command == "search":
-                    print_hits(retrieve(conn, config, embedder, args.question))
+                    if config.retrieval_mode == "basic":
+                        with conn:
+                            conn.execute("BEGIN")
+                            print_hits(retrieve(conn, config, embedder, args.question))
+                    else:
+                        with claude_client() as client:
+                            hits, report = bilingual_retrieve(conn, config, embedder, args.question, client,
+                                                              config.retrieval_mode)
+                        if report["english"]:
+                            print(f"English: {report['english']}")
+                        print(f"translate {report['translate_ms']} ms · rerank {report['rerank_ms']} ms"
+                              + (f" · fallback: {', '.join(report['fallbacks'])}" if report["fallbacks"] else ""))
+                        print_hits(hits)
                     return 0
                 if args.k is not None:
                     config = replace(config, final_k=args.k)
                 if config.final_k < 1:
                     raise ValueError("k must be positive.")
                 mode = args.image_mode or {"on": "auto", "off": "off"}.get(args.images, config.image_mode)
-                config = replace(config, image_mode=mode, query_translate=args.translate or config.query_translate,
-                                 verify=args.verify or config.verify)
+                config = replace(config, image_mode=mode, verify=args.verify or config.verify)
                 return print_answer(answer_events(conn, config, embedder, args.question), args.show_chunks)
             return 0
 

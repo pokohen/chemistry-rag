@@ -62,6 +62,7 @@ const results = computed(() => props.entry.hits.map((hit, index) => {
             <span class="result-meta">
               p{{ pages[0] }}<template v-if="pages[1] !== pages[0]">–{{ pages[1] }}</template>
               <template v-if="hit.locator.section"> · §{{ hit.locator.section }}</template>
+              <template v-if="hit.rerank_rank != null"> · 재정렬 {{ hit.rerank_rank }}위</template>
               <template v-if="hit.bm25_rank != null"> · 키워드 {{ hit.bm25_rank }}위</template>
               <template v-if="hit.vec_rank != null"> · 의미 {{ hit.vec_rank }}위</template>
             </span>

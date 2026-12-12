@@ -1,4 +1,4 @@
-import type { Citation, HistoryExchange, Hit, PageView, Usage, Verification } from './api'
+import type { Citation, HistoryExchange, Hit, PageView, Retrieval, Usage, Verification } from './api'
 
 /** One question and its answer in this page session (kept only in memory). */
 export interface Exchange extends HistoryExchange {
@@ -14,4 +14,5 @@ export interface Exchange extends HistoryExchange {
   verification?: Verification
   notice?: string
   viewing?: PageView
+  retrieval?: Retrieval
 }

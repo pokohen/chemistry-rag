@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import AnswerCard from './AnswerCard.vue'
 import OverlayPanel from './OverlayPanel.vue'
 import ResultList from './ResultList.vue'
@@ -9,7 +9,7 @@ import PageLightbox from './PageLightbox.vue'
 import SettingsPanel from './SettingsPanel.vue'
 import SourcesPanel from './SourcesPanel.vue'
 import { ask } from './api'
-import type { ImageMode } from './api'
+import type { ImageMode, RetrievalMode } from './api'
 import { useDocuments } from './useDocuments'
 import type { Exchange } from './exchange'
 
@@ -21,9 +21,11 @@ const examples = [
 ]
 const credentials = ref<boolean>()
 const imageMode = ref<ImageMode>('auto')
-const translate = ref(false)
+const retrieval = ref<RetrievalMode>('basic')
 const verify = ref(true)
 const k = ref(6)
+let settingsTouched = false
+watch([imageMode, retrieval, verify, k], () => { settingsTouched = true })
 const topQuestion = ref('')
 const followup = ref('')
 const library = useDocuments()
@@ -47,6 +49,14 @@ onMounted(() => {
   window.addEventListener('pagehide', resetConversation)
   fetch('/api/health').then(response => response.json()).then(data => {
     credentials.value = data.credentials
+    // Start from the server's configured defaults (config.yaml), unless the
+    // user already changed a setting or asked a question before this arrived.
+    if (data.defaults && !settingsTouched && !exchanges.value.length) {
+      imageMode.value = data.defaults.image_mode
+      retrieval.value = data.defaults.retrieval_mode
+      verify.value = data.defaults.verify
+      k.value = data.defaults.k
+    }
   }).catch(() => {})
 })
 
@@ -100,11 +110,12 @@ async function submit(value: string, force = false, mode = imageMode.value) {
   await nextTick()
   document.getElementById(`exchange-${entry.id}`)?.scrollIntoView({ block: 'start' })
   try {
-    await ask({ question: prompt, image_mode: mode, translate: translate.value,
+    await ask({ question: prompt, image_mode: mode, retrieval_mode: retrieval.value,
       verify: verify.value, k: k.value, history, force }, abort.signal, event => {
       if (controller.value !== abort) return
       switch (event.type) {
         case 'duplicate': entry.duplicateOf = earlier[event.data.index]?.id; break
+        case 'retrieval': entry.retrieval = event.data; break
         case 'done': entry.completed = true; break
         case 'hits': entry.hits = event.data; break
         case 'page_view':
@@ -119,7 +130,7 @@ async function submit(value: string, force = false, mode = imageMode.value) {
           break
         case 'citations': entry.citations = event.data; break
         case 'verify': entry.verification = event.data; break
-        case 'usage': entry.usage = event.data; entry.settings = event.data.settings; break
+        case 'usage': entry.usage = event.data; entry.settings = event.data.settings ?? undefined; break
         case 'error':
         case 'refusal': entry.notice = event.data.message; break
       }
@@ -215,7 +226,7 @@ async function followCitation(event: MouseEvent, id: number) {
     <LibraryPanel :library="library" />
   </OverlayPanel>
   <OverlayPanel ref="settings" label="검색 설정" variant="settings">
-    <SettingsPanel v-model:image-mode="imageMode" v-model:translate="translate" v-model:verify="verify" v-model:k="k" />
+    <SettingsPanel v-model:image-mode="imageMode" v-model:retrieval="retrieval" v-model:verify="verify" v-model:k="k" />
   </OverlayPanel>
   <PageLightbox ref="lightbox" />
 </template>
