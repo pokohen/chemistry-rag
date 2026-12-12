@@ -75,10 +75,16 @@ ol.q{padding-left:22px;max-width:70ch}ol.q li{margin-bottom:6px}
 footer{color:var(--mute);font-size:14px}
 .tag{display:inline-block;font-size:13px;font-weight:600;padding:2px 8px;border-radius:999px;border:1.5px solid var(--c);margin-right:4px}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+.tabs{display:flex;gap:4px;padding:10px max(5vw,16px) 0;max-width:1240px;margin:0 auto;overflow-x:auto}
+.tabs a{flex:none;min-height:44px;display:inline-flex;align-items:center;padding:0 16px;border-radius:10px 10px 0 0;color:var(--mute);text-decoration:none;font-weight:600;border:1px solid transparent;border-bottom:0}
+.tabs a[aria-current=page]{color:var(--ink);background:var(--bg);border-color:var(--line)}
+.tabs a:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.tabbar{background:var(--panel);border-bottom:1px solid var(--line)}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
+<div class="tabbar"><nav class="tabs" aria-label="문서 탭"><a href="index.html">설명서</a><a href="argo.html">Argo와 배포 자동화</a><a href="spec-v0.5.html" aria-current="page">상세 설계 (개발자용)</a></nav></div>
 
 <header class="band hero">
 <div class="wrap">

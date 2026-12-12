@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Argo와 배포 자동화</title>
+<meta name="claude:search" content="Argo CD와 GitOps를 처음 보는 사람도 이해하게 설명한 문서. 지금의 수동 배포, Argo CD의 pull 방식 자동 배포, 가벼운 대안을 흐름 그림과 비교표로 보여 주고, 이 RAG 프로젝트에는 언제 도입할 만한지 정리했다. 배포 자동화 개념 정리, 쿠버네티스 입문.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#111418,#e9edf2);--mute:light-dark(#5a6270,#9aa3b0);--line:light-dark(#e3e6ea,#262b33);--panel:light-dark(#f5f7fa,#161a21);
+--red:#e6261f;--blue:light-dark(#0a5cff,#4d8bff);--amber:light-dark(#d99400,#ffb400);--green:light-dark(#00894d,#19c37d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.65 Figtree,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(30px,4vw,60px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.alt{background:var(--panel)}
+h1{font-weight:800;font-size:clamp(32px,5vw,52px);line-height:1.08;margin:0 0 14px;letter-spacing:-.01em}
+h2{font-weight:800;font-size:clamp(24px,3vw,32px);line-height:1.18;margin:0 0 12px}
+h3{font-size:18px;margin:24px 0 6px}
+p{margin:0 0 12px;max-width:70ch}
+.lede{font-size:18.5px;max-width:62ch}
+.mute{color:var(--mute)}
+.hero{border-top:10px solid var(--red)}
+.links{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 6px}
+.links a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:999px;border:1.5px solid var(--ink);color:var(--ink);text-decoration:none;font-weight:600}
+.links a.main{background:var(--ink);color:var(--bg)}
+.links a:focus-visible,nav a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .scroll{display:flex;gap:2px;padding:8px max(5vw,16px);max-width:1240px;margin:0 auto}
+nav a{flex:none;color:var(--ink);text-decoration:none;padding:10px 12px;border-radius:999px;font-weight:600;font-size:15px}
+nav a:hover{background:var(--panel)}
+@media(max-width:900px){nav{position:static}}
+.scroll{overflow-x:auto}
+figure{margin:20px 0 0}
+.dia{overflow-x:auto}
+.dia svg{display:block;width:100%;height:auto;min-width:700px}
+figcaption{color:var(--mute);font-size:15px;margin-top:8px;max-width:80ch}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:28px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:18px;margin-top:16px}
+.card{border-top:4px solid var(--c);padding-top:10px}
+.card b{display:block;font-size:17px;margin-bottom:4px}
+.card p{font-size:15.5px;color:var(--mute);margin:0}
+.note{border-left:4px solid var(--amber);padding:6px 0 6px 14px;margin:16px 0;max-width:76ch}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:14px;margin-top:22px}
+.kpi{border-top:4px solid var(--c);padding-top:10px}
+.kpi b{display:block;font-size:34px;line-height:1.1;font-weight:800}
+.kpi span{color:var(--mute);font-size:15px}
+.bars{display:grid;gap:10px;margin-top:14px;max-width:760px}
+.bar{display:grid;grid-template-columns:minmax(90px,150px) minmax(0,1fr) 64px;gap:12px;align-items:center;font-size:15px}
+.bar i{display:block;height:22px;border-radius:4px;background:var(--c);width:var(--w)}
+.bar em{font-style:normal;font-weight:800;text-align:right}
+table{border-collapse:collapse;width:100%;font-size:15px;margin-top:10px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mute);font-size:14px}
+code{font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--panel);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.alt code{background:var(--bg)}
+.steps{display:grid;gap:0;margin-top:14px}
+.step{display:grid;grid-template-columns:52px minmax(0,1fr) minmax(0,1.2fr);gap:14px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line)}
+.dot{width:42px;height:42px;border-radius:50%;border:5px solid var(--c);display:grid;place-items:center;font-weight:800;font-size:14px}
+.step b{font-size:17px}
+.step span{color:var(--mute);font-size:15px}
+@media(max-width:640px){.step{grid-template-columns:48px minmax(0,1fr)}.step span{grid-column:2}}
+.chunk{background:var(--bg);border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:6px;padding:12px 14px;font-size:14.5px;max-width:76ch;margin-top:12px}
+.alt .chunk{background:var(--bg)}
+.chunk small{display:block;color:var(--mute);margin-bottom:4px}
+ul.plain{padding-left:20px;max-width:70ch}ul.plain li{margin-bottom:6px}
+details{margin-top:18px}details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+footer{color:var(--mute);font-size:14.5px}
+.pill{display:inline-block;font-size:13px;font-weight:700;padding:2px 9px;border-radius:999px;background:var(--c);color:#fff;vertical-align:middle}
+@media(max-width:600px){table{font-size:13.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mute)}.stack td:empty{display:none}}
+.tabs{display:flex;gap:4px;padding:10px max(5vw,16px) 0;max-width:1240px;margin:0 auto;overflow-x:auto}
+.tabs a{flex:none;min-height:44px;display:inline-flex;align-items:center;padding:0 16px;border-radius:10px 10px 0 0;color:var(--mute);text-decoration:none;font-weight:600;border:1px solid transparent;border-bottom:0}
+.tabs a[aria-current=page]{color:var(--ink);background:var(--bg);border-color:var(--line)}
+.tabs a:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.tabbar{background:var(--panel);border-bottom:1px solid var(--line)}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div class="tabbar"><nav class="tabs" aria-label="문서 탭"><a href="index.html">설명서</a><a href="argo.html" aria-current="page">Argo와 배포 자동화</a><a href="spec-v0.5.html">상세 설계 (개발자용)</a></nav></div>
+<header class="band"><div class="wrap">
+<p class="mute" style="margin-bottom:6px">참고 문서 · 2026-12-12</p>
+<h1>Argo CD: Git에 적힌 대로 서버를 계속 맞춰 주는 배포 도구</h1>
+<p class="lede">Argo CD는 “서버가 어떤 상태여야 하는지”를 Git에 적어 두면, 실제 서버가 그 상태와 같은지 계속 비교하고 다르면 자동으로 맞춰 주는 도구입니다. 이 방식을 <b>GitOps</b>라고 부릅니다. 다만 쿠버네티스 위에서만 동작해서, <b>서버 1대인 지금 이 프로젝트에는 과합니다.</b></p>
+<figure>
+<div class="dia">
+<svg viewBox="0 0 1000 270" role="img" aria-label="Argo CD의 동작: 개발자가 Git에 원하는 상태를 올리면 Argo CD가 Git과 실제 클러스터를 계속 비교하고, 다르면 동기화해서 클러스터를 Git과 같게 만든다. 누가 서버를 손으로 바꿔도 다시 Git 상태로 되돌린다.">
+<defs><marker id="g1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+<marker id="g2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--red)"/></marker></defs>
+<g font-family="Figtree,sans-serif" font-size="14" fill="currentColor" text-anchor="middle">
+<rect x="20" y="100" width="140" height="64" rx="10" fill="var(--bg)" stroke="currentColor" stroke-width="2"/><text x="90" y="127" font-weight="700">개발자</text><text x="90" y="146" font-size="12.5" fill="var(--mute)">설정을 고치고 push</text>
+<rect x="230" y="92" width="170" height="80" rx="10" fill="var(--bg)" stroke="currentColor" stroke-width="2"/><text x="315" y="120" font-weight="800">Git 저장소</text><text x="315" y="140" font-size="12.5" fill="var(--mute)">“원하는 상태”</text><text x="315" y="157" font-size="12.5" fill="var(--mute)">버전 3 · 이미지 v12</text>
+<circle cx="560" cy="132" r="62" fill="var(--bg)" stroke="var(--red)" stroke-width="4"/><text x="560" y="128" font-weight="800" fill="var(--red)">Argo CD</text><text x="560" y="148" font-size="12.5" fill="var(--mute)">계속 비교</text>
+<rect x="760" y="92" width="220" height="80" rx="10" fill="var(--bg)" stroke="var(--blue)" stroke-width="3"/><text x="870" y="120" font-weight="800">쿠버네티스 클러스터</text><text x="870" y="140" font-size="12.5" fill="var(--mute)">“실제 상태”</text><text x="870" y="157" font-size="12.5" fill="var(--mute)">실행 중인 앱들</text>
+<line x1="160" y1="132" x2="226" y2="132" stroke="currentColor" stroke-width="2" marker-end="url(#g1)"/>
+<line x1="400" y1="132" x2="494" y2="132" stroke="currentColor" stroke-width="2" marker-end="url(#g1)"/><text x="447" y="122" font-size="12.5" fill="var(--mute)">읽기 (pull)</text>
+<path d="M610 96 C 660 40, 760 40, 800 88" fill="none" stroke="var(--red)" stroke-width="3" marker-end="url(#g2)"/><text x="705" y="44" font-weight="700" fill="var(--red)">다르면 맞춤 (Sync)</text>
+<path d="M800 176 C 760 226, 660 226, 610 170" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#g1)"/><text x="705" y="234" font-size="12.5" fill="var(--mute)">실제 상태 확인</text>
+<text x="870" y="214" font-size="12.5" fill="var(--mute)">누가 손으로 바꿔도</text><text x="870" y="232" font-size="12.5" fill="var(--mute)">다시 Git 상태로</text>
+</g>
+</svg>
+</div>
+<figcaption>Argo CD는 Git(원하는 상태)과 클러스터(실제 상태)를 계속 비교합니다. 둘이 다르면 클러스터를 Git에 맞춥니다. 그래서 “지금 서버에 무엇이 떠 있나”는 Git만 보면 알 수 있고, 되돌리기는 Git에서 이전 커밋으로 돌리는 것으로 끝납니다.</figcaption>
+</figure>
+</div></header>
+
+<nav aria-label="목차"><div class="scroll">
+<a href="#push-pull">밀기 vs 가져가기</a><a href="#family">Argo 가족</a><a href="#apply">우리에게 적용하면</a><a href="#compare">비교</a><a href="#when">언제 쓸까</a><a href="#terms">용어</a>
+</div></nav>
+
+<section class="band alt" id="push-pull"><div class="wrap">
+<h2>핵심 차이: 서버에 “밀어 넣기”가 아니라 서버가 “가져가기”</h2>
+<p>보통 배포는 누군가(사람이나 CI 도구)가 서버에 접속해서 새 버전을 <b>밀어 넣습니다(push)</b>. 지금 이 프로젝트도 제가 SSH로 서버에 들어가 명령을 칩니다. GitOps에서는 서버 쪽 도구가 Git을 보고 새 버전을 <b>가져갑니다(pull)</b>.</p>
+<figure>
+<div class="dia">
+<svg viewBox="0 0 1000 250" role="img" aria-label="비교: 밀기 방식은 사람이나 CI가 서버 열쇠를 가지고 서버에 직접 접속해 배포한다. 가져가기 방식은 서버 안의 Argo CD가 Git을 읽어 스스로 배포하므로 바깥에 서버 열쇠를 둘 필요가 없다.">
+<defs><marker id="p1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+<marker id="p2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--red)"/></marker></defs>
+<g font-family="Figtree,sans-serif" font-size="14" fill="currentColor" text-anchor="middle">
+<text x="20" y="30" text-anchor="start" font-weight="800">밀기 (지금 방식)</text>
+<rect x="20" y="48" width="150" height="56" rx="10" fill="var(--bg)" stroke="currentColor" stroke-width="2"/><text x="95" y="81" font-weight="700">Git</text>
+<rect x="330" y="48" width="200" height="56" rx="10" fill="var(--bg)" stroke="currentColor" stroke-width="2"/><text x="430" y="72" font-weight="700">사람 / CI</text><text x="430" y="90" font-size="12.5" fill="var(--mute)">서버 열쇠(SSH)를 가짐</text>
+<rect x="760" y="48" width="220" height="56" rx="10" fill="var(--bg)" stroke="currentColor" stroke-width="2"/><text x="870" y="81" font-weight="700">서버</text>
+<line x1="170" y1="76" x2="326" y2="76" stroke="currentColor" stroke-width="2" marker-end="url(#p1)"/><text x="248" y="68" font-size="12.5" fill="var(--mute)">코드 받기</text>
+<line x1="530" y1="76" x2="756" y2="76" stroke="currentColor" stroke-width="2.5" marker-end="url(#p1)"/><text x="643" y="68" font-size="12.5" fill="var(--mute)">접속해서 밀어 넣기</text>
+<text x="20" y="160" text-anchor="start" font-weight="800" fill="var(--red)">가져가기 (GitOps · Argo CD)</text>
+<rect x="20" y="178" width="150" height="56" rx="10" fill="var(--bg)" stroke="currentColor" stroke-width="2"/><text x="95" y="211" font-weight="700">Git</text>
+<rect x="620" y="170" width="360" height="72" rx="12" fill="none" stroke="var(--blue)" stroke-width="2.5" stroke-dasharray="7 5"/><text x="800" y="190" font-size="12.5" fill="var(--blue)" font-weight="700">서버 (클러스터)</text>
+<rect x="640" y="196" width="140" height="40" rx="8" fill="var(--bg)" stroke="var(--red)" stroke-width="3"/><text x="710" y="221" font-weight="800" fill="var(--red)">Argo CD</text>
+<rect x="820" y="196" width="140" height="40" rx="8" fill="var(--bg)" stroke="currentColor" stroke-width="2"/><text x="890" y="221" font-weight="700">앱</text>
+<line x1="636" y1="216" x2="174" y2="206" stroke="var(--red)" stroke-width="2.5" marker-end="url(#p2)"/><text x="400" y="200" font-size="12.5" fill="var(--red)" font-weight="700">Git을 읽어 감 (바깥에 열쇠 불필요)</text>
+<line x1="780" y1="216" x2="816" y2="216" stroke="currentColor" stroke-width="2" marker-end="url(#p1)"/>
+</g>
+</svg>
+</div>
+<figcaption>가져가기 방식은 서버 열쇠를 바깥(CI, 개발자 노트북)에 둘 필요가 없어 안전하고, “지금 배포된 것 = Git에 있는 것”이 항상 성립합니다.</figcaption>
+</figure>
+<div class="grid3">
+<div class="card" style="--c:var(--red)"><b>자동 동기화</b><p>Git에 새 커밋이 오면 알아서 배포합니다(설정에 따라 수동 승인도 가능).</p></div>
+<div class="card" style="--c:var(--blue)"><b>어긋남 감지 (Drift)</b><p>누가 서버를 손으로 바꾸면 “Git과 다름”으로 표시하고, 원하면 자동으로 되돌립니다.</p></div>
+<div class="card" style="--c:var(--green)"><b>쉬운 되돌리기</b><p>Git에서 이전 커밋으로 돌리면 서버도 그 버전으로 돌아갑니다. 화면에서 이력을 보고 고를 수도 있습니다.</p></div>
+</div>
+</div></section>
+
+<section class="band" id="family"><div class="wrap">
+<h2>Argo는 도구 네 개의 묶음, 보통 “Argo”라고 하면 Argo CD</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>도구</th><th>하는 일</th><th>비유</th></tr></thead>
+<tbody>
+<tr><td><b>Argo CD</b></td><td>Git에 적힌 상태로 쿠버네티스 앱을 배포하고 계속 맞춤</td><td>설계도대로 건물을 유지하는 관리인</td></tr>
+<tr><td><b>Argo Rollouts</b></td><td>새 버전을 일부 사용자에게만 먼저 내보내고(카나리), 문제가 없으면 늘림</td><td>신메뉴를 몇 테이블에만 먼저 내보기</td></tr>
+<tr><td><b>Argo Workflows</b></td><td>여러 단계 작업(데이터 처리, 학습, 일괄 작업)을 순서대로 실행</td><td>공장 작업 순서표</td></tr>
+<tr><td><b>Argo Events</b></td><td>“파일이 올라오면”, “웹훅이 오면” 같은 사건이 생기면 작업을 시작</td><td>초인종이 울리면 문 열기</td></tr>
+</tbody></table>
+</div>
+<p class="mute" style="margin-top:12px">모두 쿠버네티스 위에서 동작하는 오픈소스 프로젝트이고, CNCF(클라우드 네이티브 재단)에서 관리합니다.</p>
+</div></section>
+
+<section class="band alt" id="apply"><div class="wrap">
+<h2>우리 프로젝트에 Argo CD를 넣는다면: 준비할 것이 다섯 가지 늘어남</h2>
+<p>Argo CD는 쿠버네티스 앱만 배포합니다. 그래서 지금 구성(서버 1대, 프로그램을 직접 실행)에서는 먼저 앱을 “컨테이너”로 포장하고, 쿠버네티스를 깔아야 합니다.</p>
+<figure>
+<div class="dia">
+<svg viewBox="0 0 1000 290" role="img" aria-label="Argo CD를 쓸 때의 흐름: 코드를 push하면 CI가 컨테이너 이미지를 만들어 이미지 저장소에 올리고, 배포 설정 저장소의 이미지 버전을 바꾼다. 쿠버네티스 안의 Argo CD가 설정 저장소를 읽어 새 이미지로 앱을 바꾼다. 색인 데이터는 별도의 영구 디스크에 두어야 한다.">
+<defs><marker id="k1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+<marker id="k2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--red)"/></marker></defs>
+<g font-family="Figtree,sans-serif" font-size="14" fill="currentColor" text-anchor="middle">
+<rect x="20" y="40" width="130" height="56" rx="10" fill="var(--bg)" stroke="currentColor" stroke-width="2"/><text x="85" y="66" font-weight="700">코드 저장소</text><text x="85" y="84" font-size="12" fill="var(--mute)">지금의 GitHub</text>
+<rect x="200" y="40" width="150" height="56" rx="10" fill="var(--bg)" stroke="var(--amber)" stroke-width="3"/><text x="275" y="66" font-weight="700">① CI 빌드</text><text x="275" y="84" font-size="12" fill="var(--mute)">GitHub Actions</text>
+<rect x="400" y="40" width="160" height="56" rx="10" fill="var(--bg)" stroke="var(--amber)" stroke-width="3"/><text x="480" y="66" font-weight="700">② 이미지 저장소</text><text x="480" y="84" font-size="12" fill="var(--mute)">ECR / GHCR</text>
+<rect x="610" y="40" width="170" height="56" rx="10" fill="var(--bg)" stroke="var(--amber)" stroke-width="3"/><text x="695" y="66" font-weight="700">③ 배포 설정 저장소</text><text x="695" y="84" font-size="12" fill="var(--mute)">이미지 버전 · 설정</text>
+<line x1="150" y1="68" x2="196" y2="68" stroke="currentColor" stroke-width="2" marker-end="url(#k1)"/>
+<line x1="350" y1="68" x2="396" y2="68" stroke="currentColor" stroke-width="2" marker-end="url(#k1)"/><text x="373" y="60" font-size="11.5" fill="var(--mute)">올림</text>
+<path d="M275 96 C 275 120, 695 120, 695 100" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#k1)"/><text x="480" y="128" font-size="12" fill="var(--mute)">새 버전 번호 기록</text>
+<rect x="300" y="160" width="680" height="120" rx="14" fill="none" stroke="var(--blue)" stroke-width="2.5" stroke-dasharray="8 6"/><text x="850" y="182" font-weight="800" fill="var(--blue)">④ 쿠버네티스 (EKS 또는 k3s)</text>
+<rect x="320" y="200" width="150" height="60" rx="10" fill="var(--bg)" stroke="var(--red)" stroke-width="3"/><text x="395" y="235" font-weight="800" fill="var(--red)">Argo CD</text>
+<rect x="520" y="200" width="200" height="60" rx="10" fill="var(--bg)" stroke="currentColor" stroke-width="2"/><text x="620" y="225" font-weight="700">RAG 앱 컨테이너</text><text x="620" y="244" font-size="12" fill="var(--mute)">FastAPI + Vue + bge-m3</text>
+<rect x="770" y="200" width="190" height="60" rx="10" fill="var(--bg)" stroke="var(--amber)" stroke-width="3"/><text x="865" y="225" font-weight="700">⑤ 영구 디스크</text><text x="865" y="244" font-size="12" fill="var(--mute)">SQLite 색인 · 쪽 그림</text>
+<path d="M695 96 V140 H395 V196" fill="none" stroke="var(--red)" stroke-width="2.5" marker-end="url(#k2)"/><text x="560" y="154" font-size="12.5" fill="var(--red)" font-weight="700">Argo가 읽어 감</text>
+<line x1="470" y1="230" x2="516" y2="230" stroke="var(--red)" stroke-width="2.5" marker-end="url(#k2)"/>
+<line x1="720" y1="230" x2="766" y2="230" stroke="currentColor" stroke-width="2" marker-end="url(#k1)"/>
+<text x="150" y="240" font-size="12.5" fill="var(--mute)">노란 칸 = 새로 생기는 것</text>
+</g>
+</svg>
+</div>
+<figcaption>노란 칸 다섯 개가 지금 없는 것들입니다. 특히 ⑤ 색인 데이터는 Argo CD가 관리하지 않습니다. Argo CD는 “어떤 버전의 앱을 띄울지”를 맞출 뿐, 데이터 백업은 따로 챙겨야 합니다.</figcaption>
+</figure>
+</div></section>
+
+<section class="band" id="compare"><div class="wrap">
+<h2>비교: 지금 수준에서는 “가벼운 자동 배포”가 같은 효과를 훨씬 싸게 냄</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th></th><th>지금 (수동)</th><th>가벼운 자동 배포</th><th>Argo CD</th></tr></thead>
+<tbody>
+<tr><td><b>배포 방법</b></td><td>SSH로 접속해 명령</td><td>서버가 1분마다 GitHub를 확인해 받아 감</td><td>Argo CD가 Git을 계속 보고 맞춤</td></tr>
+<tr><td><b>실패 시 되돌리기</b></td><td>사람이 직접</td><td>상태 확인 실패 시 이전 커밋으로 자동</td><td>이력에서 선택, 또는 Git 되돌리기</td></tr>
+<tr><td><b>추가 준비</b></td><td>없음</td><td>스크립트 1개 + 타이머</td><td>컨테이너, 이미지 저장소, CI, 쿠버네티스, 설정 저장소</td></tr>
+<tr><td><b>추가 비용</b></td><td>없음</td><td>없음</td><td>EKS면 클러스터 관리비 월 약 $70 + 더 큰 서버</td></tr>
+<tr><td><b>서버 메모리</b></td><td>여유 있음</td><td>거의 그대로</td><td>쿠버네티스와 Argo CD가 수 GB를 써서 지금 서버로는 부족</td></tr>
+<tr><td><b>데이터 백업</b></td><td>없음</td><td>디스크 스냅샷을 따로 켜야 함</td><td>마찬가지로 따로 챙겨야 함</td></tr>
+<tr><td><b>잘 맞는 규모</b></td><td>실험 초기</td><td>서버 1~2대, 1인~소규모 팀</td><td>서버 여러 대, 서비스 여러 개, 환경(개발·운영) 분리</td></tr>
+</tbody></table>
+</div>
+<p class="note">비용은 대략적인 추정입니다. 어느 방식을 쓰든 <b>데이터 백업은 배포 도구와 별개</b>라서, 문서가 쌓이기 시작하면 매일 디스크 스냅샷(월 $1 안팎 추정)부터 켜는 것을 권합니다.</p>
+</div></section>
+
+<section class="band alt" id="when"><div class="wrap">
+<h2>언제 Argo CD를 고려할까: 아래 중 두세 개가 해당될 때</h2>
+<div class="steps">
+<div class="step"><div class="dot" style="--c:var(--blue)">1</div><b>서버가 여러 대가 됨</b><span>사용자가 늘어 앱을 여러 개 띄우고 부하를 나눠야 할 때</span></div>
+<div class="step"><div class="dot" style="--c:var(--blue)">2</div><b>서비스가 여러 개가 됨</b><span>RAG 외에 다른 앱(예: 다른 과목, 관리자 화면)을 함께 운영할 때</span></div>
+<div class="step"><div class="dot" style="--c:var(--blue)">3</div><b>개발·운영 환경을 나눔</b><span>“시험용 서버에서 확인 → 운영 서버에 반영” 순서가 필요할 때</span></div>
+<div class="step"><div class="dot" style="--c:var(--blue)">4</div><b>여러 사람이 배포함</b><span>누가 언제 무엇을 바꿨는지 Git으로 추적하고 승인 절차가 필요할 때</span></div>
+</div>
+<p style="margin-top:16px">지금은 서버 1대, 앱 1개, 배포하는 사람 1명이라 <b>수동 배포로 충분</b>합니다. 코드를 자주 고치게 되면 먼저 “가벼운 자동 배포”를 붙이고, 위 조건이 쌓이면 그때 Argo CD로 옮기는 순서를 권합니다.</p>
+</div></section>
+
+<section class="band" id="terms"><div class="wrap">
+<h2>용어</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>용어</th><th>뜻</th></tr></thead>
+<tbody>
+<tr><td><b>GitOps</b></td><td>서버의 원하는 상태를 Git에 적어 두고, 도구가 실제 서버를 그 상태로 맞추는 운영 방식</td></tr>
+<tr><td><b>쿠버네티스 (Kubernetes)</b></td><td>여러 서버에 컨테이너 앱을 나눠 띄우고 관리하는 시스템. AWS에서는 EKS, 가볍게는 k3s</td></tr>
+<tr><td><b>컨테이너 · 이미지</b></td><td>앱과 실행에 필요한 것을 한 상자로 포장한 것(이미지)과, 그 상자를 실행한 것(컨테이너)</td></tr>
+<tr><td><b>매니페스트</b></td><td>“이 이미지를 몇 개 띄우고, 이 디스크를 붙여라” 같은 쿠버네티스 설정 파일 (YAML)</td></tr>
+<tr><td><b>Sync (동기화)</b></td><td>실제 상태를 Git의 원하는 상태와 같게 맞추는 동작</td></tr>
+<tr><td><b>Drift (어긋남)</b></td><td>누가 손으로 바꾸는 등의 이유로 실제 상태가 Git과 달라진 것</td></tr>
+<tr><td><b>CI</b></td><td>코드를 올리면 자동으로 테스트하고 이미지를 만드는 과정 (예: GitHub Actions)</td></tr>
+<tr><td><b>카나리 배포</b></td><td>새 버전을 일부에만 먼저 내보내고 문제가 없으면 늘리는 방식 (Argo Rollouts)</td></tr>
+</tbody></table>
+</div>
+</div></section>
+
+<footer class="band alt"><div class="wrap">
+<p>이 탭은 개념 정리용 참고 문서입니다. 프로젝트에는 아직 적용하지 않았으며, 비용은 추정치입니다.</p>
+</div></footer>
+</body>
+</html>
