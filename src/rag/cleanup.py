@@ -19,6 +19,24 @@ def strip_page_index(text: str) -> str:
     return PAGE_INDEX.sub(r"\1", text)
 
 
+# LibreTexts boilerplate repeated on many pages: per-page license notes,
+# placeholders for videos that a PDF cannot play, and "219 (10.1.1)" footers.
+LICENSE_NOTE = re.compile(
+    r"This page titled[\s\S]{0,600}?(?:LibreTexts platform\.|and/or curated by[^\n]*?(?:\.(?=\s|$)|$))", re.M)
+LICENSE_LEFTOVER = re.compile(
+    r"^.*(?:authored, remixed, and/or curated|edited to the style and standards of the LibreTexts).*$\n?", re.M)
+MEDIA_PLACEHOLDER = re.compile(
+    r"^\s*(?:This interactive element is not available in this format\..*|View this YouTube Video online"
+    r"|YouTube Video|Visit the link or scan the QR code.*)\s*$\n?", re.M)
+PAGE_FOOTER = re.compile(r"^\s*\d{1,4}\s+\(\d{1,2}(?:\.\d+){1,3}\)\s*$\n?", re.M)
+
+
+def strip_boilerplate(text: str) -> str:
+    for pattern in (LICENSE_NOTE, LICENSE_LEFTOVER, MEDIA_PLACEHOLDER, PAGE_FOOTER):
+        text = pattern.sub("", text)
+    return text
+
+
 def join_korean_wraps(text: str) -> str:
     return HANGUL_WRAP.sub(lambda match: " " if text[match.start() - 1] in SPACE_AFTER else "", text)
 
@@ -35,7 +53,7 @@ def clean_pages(pages: list[Page]) -> tuple[list[Page], list[int]]:
     edge_counts: Counter[str] = Counter()
     page_lines = []
     for page in pages:
-        lines = [normalized_line(line) for line in strip_page_index(page.text).splitlines()]
+        lines = [normalized_line(line) for line in strip_boilerplate(strip_page_index(page.text)).splitlines()]
         page_lines.append(lines)
         nonempty = [line for line in lines if line]
         edges = nonempty[:2] + nonempty[-2:]

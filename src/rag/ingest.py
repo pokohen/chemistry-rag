@@ -16,7 +16,7 @@ from rag.cleanup import clean_pages
 from rag.config import Config
 from rag.embed import Embedder
 from rag.db import allocate_document_id
-from rag.loaders.pdf import Section, extract_pages, render_page, resolve_pdf_path
+from rag.loaders.pdf import Section, extract_pages, footer_sections, is_book_matter, render_page, resolve_pdf_path
 
 
 LOG = logging.getLogger(__name__)
@@ -60,7 +60,14 @@ def ingest_pdf(
             number: Section(section, f"{section} {title}" if section[0].isdigit() else title)
             for number, (section, title) in config.section_maps.get(Path(source_path).name, {}).items()
         }
-        chunks = chunk_pages(cleaned, config.chunk_size, config.chunk_overlap, sections)
+        body = cleaned
+        if not sections and (footers := footer_sections(pages)):
+            # Footers give every page its section and mark where the book's
+            # own pages (cover, contents, licensing, index) start and end.
+            sections = footers
+            body = [page for page in cleaned if page.number in footers]
+        body = [page for page in body if not is_book_matter(page)]
+        chunks = chunk_pages(body, config.chunk_size, config.chunk_overlap, sections)
         model = dict(conn.execute("SELECT key, value FROM meta"))
         if model["embed_model"] != embedder.model or model["embed_dim"] != str(embedder.dim):
             raise ValueError("The database uses a different embedding configuration. Reset and reindex to change embeddings.")
