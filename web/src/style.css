@@ -60,8 +60,19 @@ h3 { font-size: .88rem; }
 .upload-icon { color: var(--green); background: #e2eee0; border-radius: 7px; padding: 0 8px 2px; font-weight: 800; }
 .upload-progress { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: .75rem; }
 progress { max-width: 75%; accent-color: var(--green); }
-.document { padding: 13px 0 10px; border-bottom: 1px solid var(--line); }
-.document:last-child { border-bottom: 0; padding-bottom: 0; }
+.doc-list { margin-top: 12px; }
+.doc-list > summary { display: flex; align-items: center; justify-content: space-between; cursor: pointer; font-weight: 700; font-size: .8rem; padding: 6px 0; list-style: none; }
+.doc-list > summary span { color: var(--muted); font-weight: 500; font-size: .74rem; }
+.doc-list > summary::before, .document > summary::before { content: "▸"; color: var(--muted); margin-right: 6px; transition: transform .15s; display: inline-block; }
+.doc-list[open] > summary::before, .document[open] > summary::before { transform: rotate(90deg); }
+.doc-list > summary::-webkit-details-marker, .document > summary::-webkit-details-marker { display: none; }
+.document { border-bottom: 1px solid var(--line); }
+.document:last-child { border-bottom: 0; }
+.document > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 9px 0; list-style: none; font-size: .78rem; }
+.document > summary .document-title { flex: 1; min-width: 0; }
+.document > summary:focus-visible, .doc-list > summary:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 4px; }
+.doc-body { padding: 0 0 10px 14px; }
+.doc-sections, .doc-file { margin: 5px 0 0; font-size: .69rem; color: var(--muted); overflow-wrap: anywhere; line-height: 1.45; }
 .document-title { font-weight: 650; font-size: .82rem; overflow-wrap: anywhere; }
 .doc-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 7px; margin-top: 6px; color: var(--muted); font-size: .71rem; }
 .badge { background: var(--soft); color: var(--green); border-radius: 20px; padding: 3px 6px; white-space: nowrap; }

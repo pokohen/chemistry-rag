@@ -31,6 +31,10 @@ const modes: { value: ImageMode; label: string; caption: string }[] = [
 ]
 const statusLabel = { indexing: '색인 중', ready: '준비됨', error: '색인 실패' }
 const documents = ref<DocumentInfo[]>([])
+// 가나다순, numbers in natural order (2장 before 10장).
+const sortedDocuments = computed(() => [...documents.value].sort(
+  (a, b) => a.file.localeCompare(b.file, 'ko', { numeric: true, sensitivity: 'base' })))
+const displayName = (doc: DocumentInfo) => doc.file.replace(/\.pdf$/i, '').replace(/_/g, ' ')
 const docNotice = ref('')
 const confirming = ref<number>()
 const removing = ref(false)
@@ -281,20 +285,29 @@ function time(seconds: number | null) {
           <span>{{ progress }}%</span>
         </div>
         <p v-if="docNotice" class="notice" role="status">{{ docNotice }}</p>
-        <div v-for="doc in documents" :key="doc.id" class="document">
-          <div class="document-title" :title="doc.file">{{ doc.file }}</div>
-          <div class="doc-meta">
-            <span>{{ doc.pages }}쪽 · 청크 {{ doc.chunks }}개</span>
-            <span class="badge" :class="doc.status">{{ statusLabel[doc.status] }}</span>
-            <button v-if="doc.status !== 'indexing' && confirming !== doc.id" class="quiet delete"
-              :aria-label="`${doc.file} 삭제`" @click="confirming = doc.id">삭제</button>
-          </div>
-          <div v-if="confirming === doc.id" class="confirmation">
-            <span>이 문서를 삭제할까요?</span>
-            <button class="quiet" :disabled="removing" @click="confirming = undefined">취소</button>
-            <button class="danger" :disabled="removing" @click="removeDocument(doc.id)">삭제</button>
-          </div>
-        </div>
+        <details v-if="documents.length" class="doc-list" open>
+          <summary>문서 목록 <span>{{ documents.length }}개</span></summary>
+          <details v-for="doc in sortedDocuments" :key="doc.id" class="document">
+            <summary :title="doc.file">
+              <span class="document-title">{{ displayName(doc) }}</span>
+              <span class="badge" :class="doc.status">{{ statusLabel[doc.status] }}</span>
+            </summary>
+            <div class="doc-body">
+              <div class="doc-meta">
+                <span>{{ doc.pages }}쪽 · 청크 {{ doc.chunks }}개 · 그림 {{ doc.figure_pages }}쪽</span>
+                <button v-if="doc.status !== 'indexing' && confirming !== doc.id" class="quiet delete"
+                  :aria-label="`${doc.file} 삭제`" @click="confirming = doc.id">삭제</button>
+              </div>
+              <p v-if="doc.sections?.length" class="doc-sections">절 {{ doc.sections.join(' · ') }}</p>
+              <p class="doc-file">{{ doc.file }}</p>
+              <div v-if="confirming === doc.id" class="confirmation">
+                <span>이 문서를 삭제할까요?</span>
+                <button class="quiet" :disabled="removing" @click="confirming = undefined">취소</button>
+                <button class="danger" :disabled="removing" @click="removeDocument(doc.id)">삭제</button>
+              </div>
+            </div>
+          </details>
+        </details>
       </section>
       <section class="panel-section settings">
         <h2>검색 설정</h2>

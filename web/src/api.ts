@@ -4,6 +4,8 @@ export interface DocumentInfo {
   file: string
   pages: number
   chunks: number
+  figure_pages: number
+  sections: string[]
   status: 'indexing' | 'ready' | 'error'
 }
 
