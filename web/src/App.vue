@@ -41,7 +41,7 @@ const removing = ref(false)
 const progress = ref<number>()
 const dragging = ref(false)
 const credentials = ref<boolean>()
-const imageMode = ref<ImageMode>('tool')
+const imageMode = ref<ImageMode>('auto')
 const translate = ref(false)
 const verify = ref(true)
 const k = ref(6)
@@ -285,7 +285,7 @@ function time(seconds: number | null) {
           <span>{{ progress }}%</span>
         </div>
         <p v-if="docNotice" class="notice" role="status">{{ docNotice }}</p>
-        <details v-if="documents.length" class="doc-list" open>
+        <details v-if="documents.length" class="doc-list">
           <summary>문서 목록 <span>{{ documents.length }}개</span></summary>
           <details v-for="doc in sortedDocuments" :key="doc.id" class="document">
             <summary :title="doc.file">
