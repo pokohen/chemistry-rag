@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import type { DocumentInfo } from './api'
-import { useDocuments } from './useDocuments'
+import { documentName } from './api'
+import type { useDocuments } from './useDocuments'
 
-const { documents, sorted, notice, progress, removing, upload, remove } = useDocuments()
+const props = defineProps<{ library: ReturnType<typeof useDocuments> }>()
+const { documents, sorted, notice, progress, removing, upload, remove } = props.library
 const statusLabel = { indexing: '색인 중', ready: '준비됨', error: '색인 실패' }
 const dragging = ref(false)
 const confirming = ref<number>()
-const displayName = (doc: DocumentInfo) => doc.file.replace(/\.pdf$/i, '').replace(/_/g, ' ')
 
 function pickFile(event: Event) {
   const input = event.target as HTMLInputElement
@@ -41,11 +41,10 @@ async function confirmRemove(id: number) {
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
     <details v-if="documents.length" class="doc-list">
       <summary>문서 목록 <span>{{ documents.length }}개</span></summary>
-      <!-- Scrolls on its own so the search settings below stay in reach. -->
       <div class="doc-items">
         <details v-for="doc in sorted" :key="doc.id" class="document">
           <summary :title="doc.file">
-            <span class="document-title">{{ displayName(doc) }}</span>
+            <span class="document-title">{{ documentName(doc.file) }}</span>
             <span class="badge" :class="doc.status">{{ statusLabel[doc.status] }}</span>
           </summary>
           <div class="doc-body">

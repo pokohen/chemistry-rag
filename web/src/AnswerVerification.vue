@@ -22,7 +22,7 @@ const labels = {
     <span v-else-if="result.status === 'error'" class="chip check" role="status">{{ result.message }}</span>
     <template v-else>
       <details v-if="result.overall === 'check'">
-        <summary class="chip check">⚠ 확인 필요 {{ flagged.length }}건</summary>
+        <summary class="chip check">확인 필요 {{ flagged.length }}건</summary>
         <ul class="claims">
           <li v-for="(claim, index) in flagged" :key="index">
             <strong>{{ labels[claim.verdict] }} · {{ claim.text }}</strong>
@@ -31,7 +31,7 @@ const labels = {
           </li>
         </ul>
       </details>
-      <span v-else class="chip ok" role="status">✓ 근거 확인됨 · 주장 {{ claims.length }}개</span>
+      <span v-else class="chip ok" role="status">근거 확인됨 · 주장 {{ claims.length }}개</span>
       <details v-if="supported.length" class="supported">
         <summary>근거 있는 주장 {{ supported.length }}개</summary>
         <ul class="claims">
@@ -52,7 +52,7 @@ const labels = {
 .ok { background: #e5f4e9; color: #23583a; }
 .check { background: #fff1d4; color: #714500; }
 summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
-summary.chip { display: inline-flex; min-height: 0; padding-block: 10px; }
+summary.chip { display: inline-flex; min-height: 44px; padding-block: 10px; }
 summary.chip::after { content: ' ▾'; }
 details[open] > summary.chip::after { content: ' ▴'; }
 .supported { margin-top: .45rem; }

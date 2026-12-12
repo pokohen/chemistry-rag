@@ -32,6 +32,7 @@ export interface PageView extends Page { mode: 'auto' | 'tool' }
 
 export interface Citation extends Page {
   number: number
+  document_index: number
   pages: [number, number]
   section: string | null
   text: string
@@ -40,6 +41,7 @@ export interface Citation extends Page {
 
 export interface Hit {
   chunk_id: number
+  document_id: number
   filename: string
   locator: { page: number; pages?: [number, number]; section?: string }
   text: string
@@ -93,6 +95,7 @@ export async function responseError(response: Response, fallback: string) {
   return typeof body?.detail === 'string' ? body.detail : fallback
 }
 
+export const documentName = (file: string) => file.replace(/\.pdf$/i, "").replace(/_/g, " ")
 export const pageUrl = (page: Page) => `/api/pages/${page.document_id}/${page.page}`
 export const pageAlt = (page: Page) => `${page.file} p${page.page}`
 

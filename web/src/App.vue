@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
-import AnswerVerification from './AnswerVerification.vue'
+import AnswerCard from './AnswerCard.vue'
+import OverlayPanel from './OverlayPanel.vue'
+import ResultList from './ResultList.vue'
+import SearchBox from './SearchBox.vue'
 import LibraryPanel from './LibraryPanel.vue'
 import PageLightbox from './PageLightbox.vue'
 import SettingsPanel from './SettingsPanel.vue'
 import SourcesPanel from './SourcesPanel.vue'
 import { ask } from './api'
 import type { ImageMode } from './api'
-import { renderAnswer } from './citations'
+import { useDocuments } from './useDocuments'
 import type { Exchange } from './exchange'
 
 const examples = [
@@ -21,24 +24,24 @@ const imageMode = ref<ImageMode>('auto')
 const translate = ref(false)
 const verify = ref(true)
 const k = ref(6)
-const question = ref('')
+const topQuestion = ref('')
+const followup = ref('')
+const library = useDocuments()
+const documentCount = computed(() => library.documents.value.length)
+const drawer = ref<InstanceType<typeof OverlayPanel>>()
+const settings = ref<InstanceType<typeof OverlayPanel>>()
 const exchanges = ref<Exchange[]>([])
 const selected = ref<number>()
-const tab = ref<'sources' | 'debug'>('sources')
 const focused = ref<number>()
 const highlightedAnswer = ref<number>()
-const scrollArea = ref<HTMLElement>()
 const lightbox = ref<InstanceType<typeof PageLightbox>>()
 const controller = ref<AbortController>()
-const number = new Intl.NumberFormat('ko-KR')
 
 const byId = (id?: number) => exchanges.value.find(entry => entry.id === id)
 const selectedAnswer = computed(() => byId(selected.value))
+const original = (entry: Exchange) => byId(entry.duplicateOf) ?? entry
 // A reused answer has no evidence of its own; show the original's instead.
-const evidence = computed(() => {
-  const entry = selectedAnswer.value
-  return entry?.duplicateOf !== undefined ? byId(entry.duplicateOf) ?? entry : entry
-})
+const evidence = computed(() => selectedAnswer.value && original(selectedAnswer.value))
 
 onMounted(() => {
   window.addEventListener('pagehide', resetConversation)
@@ -52,31 +55,24 @@ onUnmounted(() => {
   controller.value?.abort()
 })
 
-function selectAnswer(id: number, openSources = false) {
+function selectAnswer(id: number) {
   selected.value = id
   focused.value = undefined
-  if (openSources) tab.value = 'sources'
-}
-
-function scrollToAnswer() {
-  void nextTick(() => {
-    if (scrollArea.value) scrollArea.value.scrollTop = scrollArea.value.scrollHeight
-  })
 }
 
 function resetConversation() {
   controller.value?.abort()
   controller.value = undefined
-  question.value = ''
+  topQuestion.value = ''
+  followup.value = ''
   exchanges.value = []
   selected.value = undefined
   focused.value = undefined
   highlightedAnswer.value = undefined
-  tab.value = 'sources'
 }
 
 async function showEarlierAnswer(id: number) {
-  selectAnswer(id, true)
+  selectAnswer(id)
   highlightedAnswer.value = id
   await nextTick()
   const target = document.getElementById(`answer-${id}`)
@@ -84,12 +80,13 @@ async function showEarlierAnswer(id: number) {
   target?.focus({ preventScroll: true })
 }
 
-async function submit(value = question.value, force = false, mode = imageMode.value) {
+async function submit(value: string, force = false, mode = imageMode.value) {
   const prompt = value.trim()
   if (!prompt || controller.value) return
   const abort = new AbortController()
   controller.value = abort
-  if (!force) question.value = ''
+  topQuestion.value = prompt
+  followup.value = ''
   highlightedAnswer.value = undefined
   const earlier = exchanges.value.filter(entry => entry.completed && !entry.notice && entry.answer.trim())
   const history = earlier.map(({ question, answer, image_mode, settings }) => ({ question, answer, image_mode, settings }))
@@ -99,8 +96,9 @@ async function submit(value = question.value, force = false, mode = imageMode.va
     answer: '', citations: [], pages: [], hits: [],
   })
   exchanges.value.push(entry)
-  selectAnswer(entry.id, true)
-  scrollToAnswer()
+  selectAnswer(entry.id)
+  await nextTick()
+  document.getElementById(`exchange-${entry.id}`)?.scrollIntoView({ block: 'start' })
   try {
     await ask({ question: prompt, image_mode: mode, translate: translate.value,
       verify: verify.value, k: k.value, history, force }, abort.signal, event => {
@@ -125,8 +123,6 @@ async function submit(value = question.value, force = false, mode = imageMode.va
         case 'error':
         case 'refusal': entry.notice = event.data.message; break
       }
-      const area = scrollArea.value
-      if (area && area.scrollHeight - area.scrollTop - area.clientHeight < 120) scrollToAnswer()
     })
   } catch (error) {
     entry.notice = abort.signal.aborted ? '답변 생성을 중지했습니다.' : (error as Error).message
@@ -137,110 +133,89 @@ async function submit(value = question.value, force = false, mode = imageMode.va
   }
 }
 
-function onEnter(event: KeyboardEvent) {
-  if (event.isComposing || event.shiftKey) return
-  event.preventDefault()
-  void submit()
-}
-
 async function followCitation(event: MouseEvent, id: number) {
   const link = (event.target as HTMLElement).closest('a')
   const match = link?.getAttribute('href')?.match(/^#citation-(\d+)$/)
   if (!match) return
   event.preventDefault()
-  selectAnswer(id, true)
+  selectAnswer(id)
   focused.value = Number(match[1])
+  if (!window.matchMedia('(min-width: 1200px)').matches) {
+    const citation = byId(id)?.citations.find(cite => cite.number === focused.value)
+    if (citation) void lightbox.value?.open(citation)
+    return
+  }
   await nextTick()
   const card = document.getElementById(`source-${id}-${focused.value}`)
   card?.focus({ preventScroll: true })
   card?.scrollIntoView({ block: 'nearest' })
 }
 
-function time(seconds: number | null) {
-  return seconds === null ? '–' : `${seconds.toFixed(2)}초`
-}
 </script>
 
 <template>
-  <header class="masthead">
-    <a class="brand" href="/" aria-label="문서 탐구실 처음으로">
+  <header class="search-header" :class="{ 'has-results': exchanges.length }">
+    <button v-if="exchanges.length" class="brand" aria-label="문서 탐구실 새 대화" @click="resetConversation">
       <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-      문서 탐구실
-    </a>
-    <span class="mast-description">PDF 질의응답</span>
-    <span v-if="credentials !== undefined" class="service" :class="{ offline: !credentials }">
-      <i aria-hidden="true"></i>{{ credentials ? 'Claude 연결 설정됨' : 'Claude 인증 필요' }}
-    </span>
+      <span>문서 탐구실</span>
+    </button>
+    <SearchBox v-if="exchanges.length" v-model="topQuestion" label="문서 검색" :busy="!!controller" @submit="submit(topQuestion)" />
+    <nav class="search-actions" aria-label="페이지 메뉴">
+      <span v-if="credentials !== undefined" class="service" :class="{ offline: !credentials }"
+        role="status" :title="credentials ? 'Claude 연결 설정됨' : 'Claude 인증 필요'">
+        <i aria-hidden="true"></i><span>{{ credentials ? 'Claude 연결 설정됨' : 'Claude 인증 필요' }}</span>
+      </span>
+      <button class="quiet" aria-haspopup="dialog" @click="drawer?.open()">문서 <span v-if="!exchanges.length">{{ documentCount }}</span></button>
+      <button class="quiet" aria-haspopup="dialog" @click="settings?.open()">설정</button>
+      <button v-if="exchanges.length" class="quiet" @click="resetConversation">새 대화</button>
+    </nav>
   </header>
 
-  <main class="workspace">
-    <aside class="library" aria-label="문서 및 설정">
-      <LibraryPanel />
-      <SettingsPanel v-model:image-mode="imageMode" v-model:translate="translate"
-        v-model:verify="verify" v-model:k="k" />
-    </aside>
-
-    <section class="chat" aria-labelledby="chat-title">
-      <div class="chat-heading"><h2 id="chat-title">질문과 답변</h2>
-        <button v-if="exchanges.length" type="button" class="quiet" @click="resetConversation">새 대화</button>
-      </div>
-      <div ref="scrollArea" class="conversation">
-        <div v-if="!exchanges.length" class="welcome">
-          <div class="welcome-icon" aria-hidden="true">§</div>
-          <h1>문서에 질문해 보세요</h1>
-          <p>PDF 본문과 그림을 바탕으로 답하고, 출처를 함께 보여 줍니다.</p>
-          <div class="examples" aria-label="예시 질문">
-            <button v-for="example in examples" :key="example" @click="submit(example)">
-              <span>{{ example }}</span><span aria-hidden="true">↗</span>
-            </button>
-          </div>
-        </div>
-        <article v-for="entry in exchanges" :key="entry.id" class="exchange">
-          <p class="question">{{ entry.question }}</p>
-          <div v-if="entry.duplicateOf !== undefined" class="duplicate-card">
-            <strong>앞에서 같은 질문에 답했어요 · 토큰 0</strong>
-            <a :href="`#answer-${entry.duplicateOf}`" @click.prevent="showEarlierAnswer(entry.duplicateOf)">이전 답변 보기</a>
-            <button type="button" class="quiet" :aria-pressed="selected === entry.id" @click="selectAnswer(entry.id, true)">출처 보기</button>
-            <button type="button" class="quiet" :disabled="!!controller"
-              @click="submit(entry.question, true, entry.image_mode)">다시 묻기</button>
-          </div>
-          <template v-else>
-            <div class="answer-heading">
-              <span class="answer-icon" aria-hidden="true">§</span><strong>문서 답변</strong>
-              <button class="quiet" :aria-pressed="selected === entry.id" @click="selectAnswer(entry.id, true)">출처 보기</button>
-            </div>
-            <div v-if="entry.answer" :id="`answer-${entry.id}`" class="answer"
-              :class="{ 'answer-highlight': highlightedAnswer === entry.id }" tabindex="-1"
-              v-html="renderAnswer(entry.answer, entry.citations)" @click="followCitation($event, entry.id)"></div>
-            <p v-if="entry.viewing" class="activity" role="status">p{{ entry.viewing.page }} 페이지를 보는 중…</p>
-            <p v-else-if="!entry.answer && !entry.notice && !entry.usage" class="activity" role="status">문서에서 근거를 찾는 중…</p>
-            <p v-if="entry.notice" class="notice" role="status">{{ entry.notice }}</p>
-            <AnswerVerification v-if="entry.verification" :result="entry.verification" />
-            <p v-if="entry.usage" class="metrics">
-              {{ entry.usage.turns }}턴 · {{ entry.usage.viewed.length }}쪽 ·
-              토큰 {{ number.format(entry.usage.input_tokens + entry.usage.output_tokens) }} ·
-              <template v-if="entry.usage.cache_read_input_tokens > 0">
-                캐시 재사용 {{ number.format(entry.usage.cache_read_input_tokens) }} ·
-              </template>
-              첫 토큰 {{ time(entry.usage.time_to_first_token) }}
-            </p>
-          </template>
-        </article>
-      </div>
-      <form class="composer" @submit.prevent="submit()">
-        <textarea v-model="question" aria-label="질문" maxlength="8000" rows="2"
-          placeholder="문서에 대해 무엇이 궁금한가요?" @keydown.enter="onEnter"></textarea>
-        <div class="compose-controls">
-          <span><kbd>Enter</kbd> 전송 <span class="key-divider">·</span> <kbd>Shift + Enter</kbd> 줄바꿈</span>
-          <button v-if="controller" type="button" class="primary" @click="controller.abort()">중지</button>
-          <button v-else class="primary" :disabled="!question.trim()">질문 보내기 <span aria-hidden="true">↑</span></button>
-        </div>
-      </form>
-    </section>
-
-    <SourcesPanel v-model:tab="tab" :entry="evidence" :focused="focused"
-      :reused-from="selectedAnswer?.duplicateOf" @open="page => lightbox?.open(page)" />
+  <main v-if="!exchanges.length" class="landing">
+    <h1 class="brand">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      문서 탐구실
+    </h1>
+    <p>교재 PDF에서 찾아 근거와 함께 답해요</p>
+    <SearchBox v-model="topQuestion" label="문서에 대해 질문하기" @submit="submit(topQuestion)" />
+    <div class="examples" aria-label="예시 질문">
+      <button v-for="example in examples" :key="example" @click="submit(example)">{{ example }}</button>
+    </div>
   </main>
 
+  <main v-else class="results-layout">
+    <section class="results-column" aria-label="검색 결과">
+      <article v-for="entry in exchanges" :id="`exchange-${entry.id}`" :key="entry.id" class="exchange">
+        <h2 class="question">{{ entry.question }}</h2>
+        <div v-if="entry.duplicateOf !== undefined" class="duplicate-card">
+          <strong>앞에서 같은 질문에 답했어요 · 토큰 0</strong>
+          <a :href="`#answer-${entry.duplicateOf}`" @click.prevent="showEarlierAnswer(entry.duplicateOf)">이전 답변 보기</a>
+          <button type="button" class="quiet" :disabled="!!controller"
+            @click="submit(entry.question, true, entry.image_mode)">다시 묻기</button>
+        </div>
+        <AnswerCard v-else :entry="entry" :active="!!controller && entry.id === exchanges.length"
+          :highlighted="highlightedAnswer === entry.id" :selected="selected === entry.id" @select="selectAnswer(entry.id)"
+          @open="page => lightbox?.open(page)" @citation="followCitation($event, entry.id)" />
+        <ResultList :entry="original(entry)" :question="entry.question" @open="page => lightbox?.open(page)" />
+        <details class="debug">
+          <summary>디버그</summary>
+          <pre class="usage">{{ JSON.stringify({ usage: entry.usage, verification: entry.verification }, null, 2) }}</pre>
+        </details>
+      </article>
+      <div class="followup">
+        <SearchBox v-model="followup" label="이어서 질문하기" :busy="!!controller" can-stop
+          @submit="submit(followup)" @stop="controller?.abort()" />
+      </div>
+    </section>
+    <SourcesPanel :entry="evidence" :focused="focused" :reused-from="selectedAnswer?.duplicateOf"
+      @open="page => lightbox?.open(page)" />
+  </main>
+
+  <OverlayPanel ref="drawer" label="문서" variant="drawer">
+    <LibraryPanel :library="library" />
+  </OverlayPanel>
+  <OverlayPanel ref="settings" label="검색 설정" variant="settings">
+    <SettingsPanel v-model:image-mode="imageMode" v-model:translate="translate" v-model:verify="verify" v-model:k="k" />
+  </OverlayPanel>
   <PageLightbox ref="lightbox" />
 </template>
