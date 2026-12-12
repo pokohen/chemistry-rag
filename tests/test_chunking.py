@@ -160,3 +160,40 @@ def test_figure_credit_and_chapter_summary_do_not_move_the_section():
              Page(3, f"8.0 Introduction\n\n{body('c')}\n\n8.1 Halohydrins\n\n{body('d')}", False)]
     sections = [c.locator["section"] for c in chunk_pages(pages, 500, 0.15)]
     assert "9.3" not in sections and sections[-2:] == ["8.0", "8.1"]
+
+
+def test_url_footers_are_removed_without_eating_glued_text_and_give_sections():
+    from rag.cleanup import strip_boilerplate
+    from rag.loaders.pdf import footer_sections
+
+    text = ("Resonance basics.\n"
+            "2.4.2                                https://chem.libretexts.org/@go/page/4740965. The structures with the least separation\n"
+            "2                                  https://chem.libretexts.org/@go/page/474408 6. Resonance contributors differ\n"
+            "2.MM.1                               https://chem.libretexts.org/@go/page/474111\n")
+    cleaned = strip_boilerplate(text)
+    assert "libretexts.org" not in cleaned
+    assert "5. The structures with the least separation" in cleaned and "6. Resonance contributors differ" in cleaned
+
+    pages = [Page(1, "Organic Chemistry I\nTABLE OF CONTENTS\n2.4: Resonance", False)]
+    pages += [Page(n, f"body\n2.4.{n} https://chem.libretexts.org/@go/page/474096", False) for n in range(2, 5)]
+    pages += [Page(n, f"body\n2.5.{n} https://chem.libretexts.org/@go/page/474097", False) for n in range(5, 8)]
+    sections = footer_sections(pages)
+    assert sorted(sections) == list(range(2, 8))
+    assert sections[2].number == "2.4" and sections[2].title == "2.4: Resonance" and sections[7].number == "2.5"
+
+
+def test_url_footer_rules_keep_references_and_the_last_summary():
+    from rag.cleanup import strip_boilerplate
+    from rag.loaders.pdf import footer_sections
+
+    kept = ("2 https://bio.libretexts.org/@go/page/123456 is a reference.\n"
+            "1.2.3   https://notlibretexts.org/@go/page/123456\n")
+    assert strip_boilerplate(kept) == kept
+    assert strip_boilerplate("1.2.3   https://chem.libretexts.org/@go/page/12345\nNext").strip() == "Next"
+    assert strip_boilerplate("4                    https://chem.libretexts.org/@go/page/474408\nNext").strip() == "Next"
+
+    pages = [Page(n, f"body\n11.{n}.1 https://chem.libretexts.org/@go/page/474{n:03d}", False) for n in range(1, 4)]
+    pages += [Page(n, f"summary\n11.S.{n - 3} https://chem.libretexts.org/@go/page/474999", False) for n in range(4, 6)]
+    pages += [Page(6, "Index\nalkene 3", False)]
+    sections = footer_sections(pages)
+    assert sorted(sections) == [1, 2, 3, 4, 5] and sections[5].number == "11.3"

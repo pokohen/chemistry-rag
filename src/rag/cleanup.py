@@ -33,6 +33,13 @@ MEDIA_PLACEHOLDER = re.compile(
     r"^\s*(?:This interactive element is not available in this format\..*|View this YouTube Video online"
     r"|YouTube Video|Visit the link or scan the QR code.*)\s*$\n?", re.M)
 PAGE_FOOTER = re.compile(r"^\s*\d{1,4}\s+\(\d{1,2}(?:\.\d+){1,3}\)\s*$\n?", re.M)
+# "2.4.2   https://chem.libretexts.org/@go/page/474096" — remove only the footer, since
+# extraction sometimes glues the following words onto the same line.
+# A footer is "<section>.<page>" or a bare page number set far apart from the link
+# (a layout gap), so a numbered reference like "2 https://…" in prose survives.
+PAGE_URL_FOOTER = re.compile(
+    r"^[ \t]*(?:\d{1,2}(?:\.(?:\d{1,3}|[A-Z]{1,3})){1,3}[ \t]+|\d{1,3}[ \t]{10,})"
+    r"https?://(?:[a-z0-9-]+\.)?libretexts\.org/@go/page/(?:\d{6}|\d{5}(?!\d))[ \t]*", re.M)
 
 
 def _strip_license_notes(text: str) -> str:
@@ -63,7 +70,7 @@ def _strip_license_notes(text: str) -> str:
 
 def strip_boilerplate(text: str) -> str:
     text = _strip_license_notes(text)
-    for pattern in (MEDIA_PLACEHOLDER, PAGE_FOOTER):
+    for pattern in (MEDIA_PLACEHOLDER, PAGE_FOOTER, PAGE_URL_FOOTER):
         text = pattern.sub("", text)
     return text
 

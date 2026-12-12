@@ -1,10 +1,19 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { label, pageUrl } from './api'
 import type { Hit, Page } from './api'
 import type { Exchange } from './exchange'
 
-const props = defineProps<{ entry: Exchange; question: string }>()
+const props = defineProps<{
+  entry: Exchange
+  question: string
+  /** Prefix for element ids, so footnotes can scroll to a result. */
+  listId: number
+  /** The footnote number last clicked in this answer. */
+  focused?: number
+  /** Changes on every footnote click, so clicking the same one again still works. */
+  focusTick?: number
+}>()
 const emit = defineEmits<{ open: [page: Page] }>()
 const expanded = ref(false)
 const terms = computed(() => {
@@ -43,21 +52,40 @@ function snippet(text: string) {
 function getPage(hit: Hit): Page {
   return { document_id: hit.document_id, file: hit.filename, name: hit.name, page: hit.locator.page ?? hit.locator.pages?.[0] ?? 1 }
 }
+const quote = (text: string) => {
+  const plain = text.replace(/\s+/g, ' ').trim()
+  return plain.length > 320 ? `${plain.slice(0, 320)}…` : plain
+}
 const results = computed(() => props.entry.hits.map((hit, index) => {
   const page = getPage(hit)
   const pages = hit.locator.pages ?? [page.page, page.page]
   const cited = props.entry.citations.filter(cite => cite.document_index === index)
-  return { hit, page, pages, cited, snippet: snippet(hit.text) }
+  return { hit, page, pages, cited, snippet: snippet(hit.text), index }
 }))
+// Open the list far enough to show the result a footnote points to.
+watch(() => [props.focused, props.focusTick], () => {
+  const number = props.focused
+  const position = results.value.findIndex(result => result.cited.some(cite => cite.number === number))
+  if (position >= 4) expanded.value = true
+}, { flush: 'sync' })
 </script>
 
 <template>
   <section v-if="results.length" class="related" aria-label="관련 페이지">
     <h3>관련 페이지</h3>
+    <p v-if="entry.pages.length" class="viewed-line">
+      Claude가 본 페이지:
+      <button v-for="(viewed, n) in entry.pages" :key="n" class="viewed-chip" @click="emit('open', viewed)">
+        {{ label(viewed) }} p{{ viewed.page }} · {{ viewed.mode === 'tool' ? '직접 요청' : '자동 첨부' }}
+      </button>
+    </p>
     <ul>
-      <li v-for="{ hit, page, pages, cited, snippet: parts } in results.slice(0, expanded ? undefined : 4)" :key="hit.chunk_id">
-        <button class="result-row" @click="emit('open', page)">
-          <span class="result-copy">
+      <li v-for="{ hit, page, pages, cited, snippet: parts, index } in results.slice(0, expanded ? undefined : 4)" :key="hit.chunk_id"
+        :id="`result-${listId}-${index}`" tabindex="-1" :aria-label="`${label(hit)} p${(cited[0] ?? page).page}`"
+        :class="{ focused: focused !== undefined && cited.some(cite => cite.number === focused) }">
+        <button class="result-row" :aria-label="`${label(hit)} p${(cited[0] ?? page).page}`"
+          :aria-describedby="`result-body-${listId}-${index}`" @click="emit('open', cited[0] ?? page)">
+          <span :id="`result-body-${listId}-${index}`" class="result-copy">
             <strong class="result-title">{{ label(hit) }}</strong>
             <span class="result-meta">
               p{{ pages[0] }}<template v-if="pages[1] !== pages[0]">–{{ pages[1] }}</template>
@@ -70,6 +98,9 @@ const results = computed(() => props.entry.hits.map((hit, index) => {
               <template v-for="(part, index) in parts" :key="index"><b v-if="part.bold">{{ part.text }}</b><template v-else>{{ part.text }}</template></template>
             </span>
             <span v-if="cited.length" class="cited-tag">답변에 인용됨 {{ cited.map(cite => `[${cite.number}]`).join(' ') }}</span>
+            <span v-for="cite in cited" :key="cite.number" class="cited-quote">
+              <b>[{{ cite.number }}]</b> {{ quote(cite.text) }}
+            </span>
           </span>
           <img class="result-image" :src="pageUrl(page)" alt="" loading="lazy">
         </button>

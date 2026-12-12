@@ -6,8 +6,8 @@ import type { Page } from './api'
 import { renderAnswer } from './citations'
 import type { Exchange } from './exchange'
 
-const props = defineProps<{ entry: Exchange; active: boolean; highlighted: boolean; selected: boolean }>()
-const emit = defineEmits<{ open: [page: Page]; citation: [event: MouseEvent]; select: [] }>()
+const props = defineProps<{ entry: Exchange; active: boolean; highlighted: boolean; }>()
+const emit = defineEmits<{ open: [page: Page]; citation: [event: MouseEvent] }>()
 const answer = ref<HTMLElement>()
 const expanded = ref(false)
 const long = ref(false)
@@ -38,8 +38,6 @@ function revealFocusedLink(event: FocusEvent) {
     <div class="answer-heading">
       <span class="answer-icon" aria-hidden="true">§</span>
       <strong>문서 기반 답변 <span>· Claude</span></strong>
-      <button v-if="entry.citations.length || entry.pages.length" class="quiet rail-select"
-        :aria-pressed="selected" @click="emit('select')">출처 보기</button>
     </div>
     <p v-if="active && !entry.notice" class="activity" role="status">
       {{ entry.viewing ? `p${entry.viewing.page} 페이지를 보는 중…` : entry.answer ? '답변 작성 중…'

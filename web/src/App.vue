@@ -7,7 +7,6 @@ import SearchBox from './SearchBox.vue'
 import LibraryPanel from './LibraryPanel.vue'
 import PageLightbox from './PageLightbox.vue'
 import SettingsPanel from './SettingsPanel.vue'
-import SourcesPanel from './SourcesPanel.vue'
 import { ask } from './api'
 import type { ImageMode, RetrievalMode } from './api'
 import { useDocuments } from './useDocuments'
@@ -35,15 +34,13 @@ const settings = ref<InstanceType<typeof OverlayPanel>>()
 const exchanges = ref<Exchange[]>([])
 const selected = ref<number>()
 const focused = ref<number>()
+const focusTick = ref(0)
 const highlightedAnswer = ref<number>()
 const lightbox = ref<InstanceType<typeof PageLightbox>>()
 const controller = ref<AbortController>()
 
 const byId = (id?: number) => exchanges.value.find(entry => entry.id === id)
-const selectedAnswer = computed(() => byId(selected.value))
 const original = (entry: Exchange) => byId(entry.duplicateOf) ?? entry
-// A reused answer has no evidence of its own; show the original's instead.
-const evidence = computed(() => selectedAnswer.value && original(selectedAnswer.value))
 
 onMounted(() => {
   window.addEventListener('pagehide', resetConversation)
@@ -151,15 +148,14 @@ async function followCitation(event: MouseEvent, id: number) {
   event.preventDefault()
   selectAnswer(id)
   focused.value = Number(match[1])
-  if (!window.matchMedia('(min-width: 1200px)').matches) {
-    const citation = byId(id)?.citations.find(cite => cite.number === focused.value)
-    if (citation) void lightbox.value?.open(citation)
-    return
-  }
-  await nextTick()
-  const card = document.getElementById(`source-${id}-${focused.value}`)
-  card?.focus({ preventScroll: true })
-  card?.scrollIntoView({ block: 'nearest' })
+  focusTick.value += 1
+  // The footnote's evidence is the related-page result it was cited from.
+  const index = byId(id)?.citations.find(cite => cite.number === focused.value)?.document_index
+  if (index === undefined) return
+  await nextTick()  // the list may have expanded to show it
+  const row = document.getElementById(`result-${id}-${index}`)
+  row?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  row?.focus({ preventScroll: true })
 }
 
 </script>
@@ -205,9 +201,11 @@ async function followCitation(event: MouseEvent, id: number) {
             @click="submit(entry.question, true, entry.image_mode)">다시 묻기</button>
         </div>
         <AnswerCard v-else :entry="entry" :active="!!controller && entry.id === exchanges.length"
-          :highlighted="highlightedAnswer === entry.id" :selected="selected === entry.id" @select="selectAnswer(entry.id)"
+          :highlighted="highlightedAnswer === entry.id"
           @open="page => lightbox?.open(page)" @citation="followCitation($event, entry.id)" />
-        <ResultList :entry="original(entry)" :question="entry.question" @open="page => lightbox?.open(page)" />
+        <ResultList :entry="original(entry)" :question="entry.question" :list-id="entry.id"
+          :focused="selected === entry.id ? focused : undefined"
+          :focus-tick="selected === entry.id ? focusTick : undefined" @open="page => lightbox?.open(page)" />
         <details class="debug">
           <summary>디버그</summary>
           <pre class="usage">{{ JSON.stringify({ usage: entry.usage, verification: entry.verification }, null, 2) }}</pre>
@@ -218,8 +216,6 @@ async function followCitation(event: MouseEvent, id: number) {
           @submit="submit(followup)" @stop="controller?.abort()" />
       </div>
     </section>
-    <SourcesPanel :entry="evidence" :focused="focused" :reused-from="selectedAnswer?.duplicateOf"
-      @open="page => lightbox?.open(page)" />
   </main>
 
   <OverlayPanel ref="drawer" label="문서" variant="drawer">

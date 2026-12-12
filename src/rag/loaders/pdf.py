@@ -10,6 +10,11 @@ import pymupdf
 HEADING = re.compile(r"^(\d{1,2})[.-](\d{1,2})(?:\s*[:：.]\s*|\s+)(.+)$")
 # LibreTexts page footers such as "219 (10.1.1)": page 219, section 10.1.
 FOOTER = re.compile(r"^\s*\d{1,4}\s+\((\d{1,2})\.(\d{1,2})(?:\.\d+)*\)\s*$", re.M)
+# Other LibreTexts exports: "2.4.2   https://chem.libretexts.org/@go/page/474096" (section 2.4, page 2).
+# Text extraction can glue the next words to the page id, so only the footer part is matched.
+FOOTER_URL = re.compile(r"^[ \t]*(\d{1,2})\.(\d{1,2})\.\d{1,3}[ \t]+https?://(?:[a-z0-9-]+\.)?libretexts\.org/@go/page/(?:\d{6}|\d{5}(?!\d))", re.M)
+# Chapter summary pages: "11.S.1   https://chem.libretexts.org/@go/page/…"
+FOOTER_URL_EXTRA = re.compile(r"^[ \t]*\d{1,2}\.[A-Z]{1,3}\.\d{1,3}[ \t]+https?://(?:[a-z0-9-]+\.)?libretexts\.org/@go/page/(?:\d{6}|\d{5}(?!\d))", re.M)
 TITLE_LINE = re.compile(r"^\s*(\d{1,2})\.(\d{1,2})\s*:\s*(\S.{1,120}?)\s*$", re.M)
 # Pages that are about the book rather than the subject.
 MATTER = {"index", "glossary", "detailed licensing", "licensing", "licensing overview", "table of contents"}
@@ -104,12 +109,14 @@ def footer_sections(pages: list[Page]) -> dict[int, Section] | None:
     Pages before the first footer and after the last one (cover, contents,
     licensing lists, index) are left out of the map so they can be skipped.
     """
-    numbers = {}
+    numbers, extra = {}, set()
     for page in pages:
-        found = FOOTER.findall(page.text)
+        found = FOOTER.findall(page.text) or FOOTER_URL.findall(page.text)
         if found:
             chapter, section = found[-1]
             numbers[page.number] = f"{int(chapter)}.{int(section)}"
+        elif FOOTER_URL_EXTRA.search(page.text):
+            extra.add(page.number)
     if len(numbers) < max(3, len(pages) // 2):
         return None
     titles: dict[str, str] = {}
@@ -117,6 +124,8 @@ def footer_sections(pages: list[Page]) -> dict[int, Section] | None:
         for chapter, section, title in TITLE_LINE.findall(page.text):
             titles.setdefault(f"{int(chapter)}.{int(section)}", title)
     first, last = min(numbers), max(numbers)
+    while last + 1 in extra:  # the last chapter's summary pages follow its last section
+        last += 1
     sections, current = {}, None
     for page in pages:
         if not first <= page.number <= last:
