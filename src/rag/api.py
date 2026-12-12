@@ -423,10 +423,13 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
         asset = (dist / path).resolve()
         if not asset.is_relative_to(dist):
             raise HTTPException(404)
-        if asset.is_file():
-            return FileResponse(asset)
+        if asset.is_file() and asset.name != "index.html":
+            # Vite puts a content hash in every asset name, so these never change.
+            cache = "public, max-age=31536000, immutable" if asset.parent.name == "assets" else "no-cache"
+            return FileResponse(asset, headers={"Cache-Control": cache})
         if (dist / "index.html").is_file():
-            return FileResponse(dist / "index.html")
+            # Always revalidate the page so a deploy is picked up on the next load.
+            return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
         return HTMLResponse("<!doctype html><meta charset=utf-8><p>웹 앱을 빌드해 주세요. "
                             "<code>cd web &amp;&amp; npm install &amp;&amp; npm run build</code></p>")
 

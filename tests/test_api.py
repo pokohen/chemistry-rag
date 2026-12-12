@@ -262,3 +262,15 @@ def test_existing_database_starts_the_id_counter_at_its_largest_id(tmp_path):
         conn.execute("DELETE FROM documents WHERE id = 7")
         from rag.db import allocate_document_id
         assert allocate_document_id(conn) == 8
+
+
+def test_frontend_cache_headers(tmp_path):
+    config = config_for(tmp_path)
+    dist = config.data_dir.parent / "web" / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<!doctype html><title>app</title>")
+    (dist / "assets" / "index-abc123.js").write_text("console.log(1)")
+    with TestClient(create_app(config, FakeEmbedder())) as client:
+        assert client.get("/").headers["cache-control"] == "no-cache"
+        assert client.get("/some/route").headers["cache-control"] == "no-cache"
+        assert "immutable" in client.get("/assets/index-abc123.js").headers["cache-control"]
