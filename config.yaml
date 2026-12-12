@@ -7,7 +7,7 @@ bm25_k: 20
 vec_k: 20
 final_k: 6
 query_translate: "off"
-image_mode: auto
+image_mode: "tool"
 image_pages: 3
 verify: "on"
 db_path: data/rag.db

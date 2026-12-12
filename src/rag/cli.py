@@ -14,6 +14,7 @@ import yaml
 from rag.config import Config
 from rag.db import open_db
 from rag.embed import BgeM3Embedder, FakeEmbedder
+from rag.evaluate import evaluation_arguments, run_evaluation
 from rag.generate import answer_events, document_title
 from rag.ingest import ingest_pdf
 from rag.retrieve import Hit, retrieve
@@ -86,6 +87,7 @@ def main() -> int:
     ask.add_argument("--show-chunks", action="store_true")
     reset = commands.add_parser("reset")
     reset.add_argument("--yes", action="store_true")
+    evaluation_arguments(commands.add_parser("eval"))
     args = parser.parse_args()
     logging.basicConfig(format="%(levelname)s: %(message)s", level=logging.WARNING)
 
@@ -95,6 +97,8 @@ def main() -> int:
 
             uvicorn.run("rag.api:create_app", factory=True, port=args.port, reload=args.reload)
             return 0
+        if args.command == "eval":
+            return run_evaluation(args)
         config = Config.load()
         if args.command == "reset":
             if not args.yes:

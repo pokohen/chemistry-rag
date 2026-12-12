@@ -1,0 +1,1373 @@
+{
+  "state": "완료",
+  "setup": {
+    "date": "2026-12-12T03:26:54.411304+00:00",
+    "commit": "5657686ca68f98b954c24cdd0cbb4b9c79df0871",
+    "work": {
+      "ids": [
+        "t01",
+        "t02",
+        "t03",
+        "t04",
+        "t05",
+        "t06",
+        "t07",
+        "t08",
+        "t09",
+        "t10",
+        "t11",
+        "t12",
+        "t13",
+        "t14",
+        "t15",
+        "t16",
+        "t17",
+        "t18",
+        "t19",
+        "t20",
+        "t21",
+        "t22",
+        "t23",
+        "t24",
+        "t25",
+        "i01",
+        "i02",
+        "i03",
+        "i04",
+        "i05",
+        "i06",
+        "i07",
+        "i08",
+        "i09",
+        "i10",
+        "u01",
+        "u02",
+        "u03",
+        "u04",
+        "u05"
+      ],
+      "modes": [
+        "off",
+        "auto",
+        "tool"
+      ],
+      "no_answer": false,
+      "config": {
+        "final_k": 6,
+        "bm25_k": 20,
+        "vec_k": 20,
+        "image_pages": 3,
+        "verify": "on",
+        "query_translate": "off",
+        "embed_model": "BAAI/bge-m3"
+      },
+      "index": "data/rag.db"
+    },
+    "index_stats": {
+      "documents": 2,
+      "chunks": 113,
+      "page_images": 110
+    }
+  },
+  "models": {
+    "answer": "claude-opus-5-5",
+    "verifier": "claude-sonnet-5-5",
+    "judge": "claude-sonnet-5-5"
+  },
+  "prices_per_mtok": {
+    "claude-opus-5-5": {
+      "input_tokens": 4,
+      "output_tokens": 20,
+      "cache_read_input_tokens": 0.2,
+      "cache_creation_input_tokens": 5
+    },
+    "claude-sonnet-5-5": {
+      "input_tokens": 2,
+      "output_tokens": 10,
+      "cache_read_input_tokens": 0.1,
+      "cache_creation_input_tokens": 2.5
+    }
+  },
+  "retrieval": {
+    "metrics": {
+      "overall": {
+        "n": 35,
+        "recall@1": 0.08571428571428572,
+        "recall@3": 0.42857142857142855,
+        "recall@6": 0.7428571428571429,
+        "mrr": 0.30142857142857143
+      },
+      "text": {
+        "n": 25,
+        "recall@1": 0.12,
+        "recall@3": 0.48,
+        "recall@6": 0.72,
+        "mrr": 0.324
+      },
+      "image": {
+        "n": 10,
+        "recall@1": 0,
+        "recall@3": 0.3,
+        "recall@6": 0.8,
+        "mrr": 0.245
+      }
+    },
+    "misses": [
+      {
+        "id": "t07",
+        "type": "text",
+        "rank": null,
+        "expected": [
+          {
+            "doc": "lt",
+            "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+            "page": 20,
+            "section": "1.3"
+          }
+        ],
+        "top": [
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              11,
+              12
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              19,
+              20
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              2,
+              4
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              14,
+              15
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              4,
+              6
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              16,
+              17
+            ]
+          }
+        ]
+      },
+      {
+        "id": "t08",
+        "type": "text",
+        "rank": null,
+        "expected": [
+          {
+            "doc": "lt",
+            "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+            "page": 18,
+            "section": "1.3"
+          }
+        ],
+        "top": [
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              2,
+              4
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              4,
+              6
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              19,
+              20
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              11,
+              12
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              14,
+              15
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              18,
+              18
+            ]
+          }
+        ]
+      },
+      {
+        "id": "t09",
+        "type": "text",
+        "rank": null,
+        "expected": [
+          {
+            "doc": "lt",
+            "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+            "page": 23,
+            "section": "1.3"
+          }
+        ],
+        "top": [
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              5,
+              6
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              7,
+              8
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              6,
+              7
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              4,
+              6
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              1,
+              2
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              2,
+              4
+            ]
+          }
+        ]
+      },
+      {
+        "id": "t12",
+        "type": "text",
+        "rank": null,
+        "expected": [
+          {
+            "doc": "lt",
+            "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+            "page": 36,
+            "section": "1.4"
+          }
+        ],
+        "top": [
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              7,
+              8
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              14,
+              15
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              6,
+              7
+            ]
+          },
+          {
+            "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+            "pages": [
+              34,
+              35
+            ]
+          },
+          {
+            "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+            "pages": [
+              39,
+              39
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              18,
+              18
+            ]
+          }
+        ]
+      },
+      {
+        "id": "t18",
+        "type": "text",
+        "rank": null,
+        "expected": [
+          {
+            "doc": "lt",
+            "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+            "page": 56,
+            "section": "1.8"
+          }
+        ],
+        "top": [
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              11,
+              12
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              16,
+              17
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              8,
+              10
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              14,
+              15
+            ]
+          },
+          {
+            "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+            "pages": [
+              62,
+              63
+            ]
+          },
+          {
+            "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+            "pages": [
+              61,
+              62
+            ]
+          }
+        ]
+      },
+      {
+        "id": "t22",
+        "type": "text",
+        "rank": null,
+        "expected": [
+          {
+            "doc": "lt",
+            "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+            "page": 65,
+            "section": "1.9"
+          }
+        ],
+        "top": [
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              11,
+              12
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              16,
+              17
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              14,
+              15
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              10,
+              11
+            ]
+          },
+          {
+            "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+            "pages": [
+              61,
+              62
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              6,
+              7
+            ]
+          }
+        ]
+      },
+      {
+        "id": "t24",
+        "type": "text",
+        "rank": null,
+        "expected": [
+          {
+            "doc": "lt",
+            "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+            "page": 71,
+            "section": "1.11"
+          }
+        ],
+        "top": [
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              19,
+              20
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              11,
+              12
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              14,
+              15
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              10,
+              11
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              16,
+              17
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              20,
+              20
+            ]
+          }
+        ]
+      },
+      {
+        "id": "i07",
+        "type": "image",
+        "rank": null,
+        "expected": [
+          {
+            "doc": "lt",
+            "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+            "page": 31,
+            "section": "1.4"
+          }
+        ],
+        "top": [
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              7,
+              8
+            ]
+          },
+          {
+            "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+            "pages": [
+              39,
+              39
+            ]
+          },
+          {
+            "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+            "pages": [
+              38,
+              39
+            ]
+          },
+          {
+            "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+            "pages": [
+              36,
+              38
+            ]
+          },
+          {
+            "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+            "pages": [
+              35,
+              37
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              8,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "id": "i10",
+        "type": "image",
+        "rank": null,
+        "expected": [
+          {
+            "doc": "lt",
+            "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+            "page": 59,
+            "section": "1.8"
+          }
+        ],
+        "top": [
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              18,
+              18
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              19,
+              20
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              14,
+              15
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              2,
+              4
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              12,
+              13
+            ]
+          },
+          {
+            "file": "유기화학_1장_구조와결합.pdf",
+            "pages": [
+              16,
+              17
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "modes": {
+    "off": {
+      "accuracy": {
+        "text": {
+          "n": 25,
+          "expected": 25,
+          "correct": 0.84,
+          "weighted": 0.9
+        },
+        "image": {
+          "n": 10,
+          "expected": 10,
+          "correct": 0.1,
+          "weighted": 0.1
+        },
+        "unanswerable": {
+          "n": 5,
+          "expected": 5,
+          "correct": 1.0,
+          "weighted": 1.0
+        }
+      },
+      "n": 40,
+      "errors": 0,
+      "ttft_n": 40,
+      "ttft_mean": 2.7957039499746315,
+      "ttft_p90": 5.134159332999843,
+      "total_mean": 11.809675283275647,
+      "verification_mean": 3.0164837646501836,
+      "input_mean": 11729.575,
+      "output_mean": 1330.85,
+      "cost_mean": 0.05437573
+    },
+    "auto": {
+      "accuracy": {
+        "text": {
+          "n": 25,
+          "expected": 25,
+          "correct": 0.84,
+          "weighted": 0.86
+        },
+        "image": {
+          "n": 10,
+          "expected": 10,
+          "correct": 0.3,
+          "weighted": 0.35
+        },
+        "unanswerable": {
+          "n": 5,
+          "expected": 5,
+          "correct": 1.0,
+          "weighted": 1.0
+        }
+      },
+      "n": 40,
+      "errors": 0,
+      "ttft_n": 40,
+      "ttft_mean": 3.3285157031496055,
+      "ttft_p90": 4.9639270000043325,
+      "total_mean": 13.949512959450294,
+      "verification_mean": 4.056806847999906,
+      "input_mean": 25757.225,
+      "output_mean": 1440.25,
+      "cost_mean": 0.09801985
+    },
+    "tool": {
+      "accuracy": {
+        "text": {
+          "n": 25,
+          "expected": 25,
+          "correct": 0.88,
+          "weighted": 0.92
+        },
+        "image": {
+          "n": 10,
+          "expected": 10,
+          "correct": 0.8,
+          "weighted": 0.8
+        },
+        "unanswerable": {
+          "n": 5,
+          "expected": 5,
+          "correct": 1.0,
+          "weighted": 1.0
+        }
+      },
+      "n": 40,
+      "errors": 0,
+      "ttft_n": 40,
+      "ttft_mean": 4.883528379249765,
+      "ttft_p90": 12.211006583995186,
+      "total_mean": 12.277459317824832,
+      "verification_mean": 3.350038692625094,
+      "input_mean": 17853.2,
+      "output_mean": 1300.55,
+      "cost_mean": 0.07182752
+    }
+  },
+  "matrix": {
+    "t01": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "t02": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "t03": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "t04": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "t05": {
+      "off": "partial",
+      "auto": "incorrect",
+      "tool": "correct"
+    },
+    "t06": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "t07": {
+      "off": "partial",
+      "auto": "partial",
+      "tool": "partial"
+    },
+    "t08": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "t09": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "t10": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "t11": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "t12": {
+      "off": "incorrect",
+      "auto": "incorrect",
+      "tool": "incorrect"
+    },
+    "t13": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "t14": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "t15": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "t16": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "t17": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "t18": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "t19": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "t20": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "t21": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "t22": {
+      "off": "correct",
+      "auto": "abstained",
+      "tool": "correct"
+    },
+    "t23": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "t24": {
+      "off": "partial",
+      "auto": "correct",
+      "tool": "partial"
+    },
+    "t25": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "i01": {
+      "off": "incorrect",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "i02": {
+      "off": "incorrect",
+      "auto": "incorrect",
+      "tool": "correct"
+    },
+    "i03": {
+      "off": "incorrect",
+      "auto": "abstained",
+      "tool": "correct"
+    },
+    "i04": {
+      "off": "abstained",
+      "auto": "abstained",
+      "tool": "correct"
+    },
+    "i05": {
+      "off": "abstained",
+      "auto": "incorrect",
+      "tool": "correct"
+    },
+    "i06": {
+      "off": "incorrect",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "i07": {
+      "off": "abstained",
+      "auto": "incorrect",
+      "tool": "incorrect"
+    },
+    "i08": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "i09": {
+      "off": "incorrect",
+      "auto": "partial",
+      "tool": "correct"
+    },
+    "i10": {
+      "off": "abstained",
+      "auto": "abstained",
+      "tool": "abstained"
+    },
+    "u01": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "u02": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "u03": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "u04": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    },
+    "u05": {
+      "off": "correct",
+      "auto": "correct",
+      "tool": "correct"
+    }
+  },
+  "tool_pages": {
+    "t02": [],
+    "t03": [],
+    "t01": [],
+    "t04": [],
+    "t06": [],
+    "t05": [
+      {
+        "document_id": 1,
+        "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+        "page": 13,
+        "mode": "tool"
+      },
+      {
+        "document_id": 1,
+        "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+        "page": 12,
+        "mode": "tool"
+      }
+    ],
+    "t07": [],
+    "t08": [],
+    "t10": [],
+    "t11": [],
+    "t09": [],
+    "t13": [],
+    "t12": [],
+    "t14": [],
+    "t15": [],
+    "t16": [],
+    "t17": [],
+    "t19": [],
+    "t20": [],
+    "t18": [
+      {
+        "document_id": 2,
+        "file": "유기화학_1장_구조와결합.pdf",
+        "page": 15,
+        "mode": "tool"
+      },
+      {
+        "document_id": 2,
+        "file": "유기화학_1장_구조와결합.pdf",
+        "page": 17,
+        "mode": "tool"
+      }
+    ],
+    "t21": [],
+    "t23": [],
+    "t22": [],
+    "t24": [],
+    "t25": [],
+    "i01": [
+      {
+        "document_id": 1,
+        "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+        "page": 78,
+        "mode": "tool"
+      }
+    ],
+    "i02": [
+      {
+        "document_id": 1,
+        "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+        "page": 78,
+        "mode": "tool"
+      },
+      {
+        "document_id": 1,
+        "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+        "page": 79,
+        "mode": "tool"
+      }
+    ],
+    "i04": [
+      {
+        "document_id": 1,
+        "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+        "page": 73,
+        "mode": "tool"
+      }
+    ],
+    "i03": [
+      {
+        "document_id": 1,
+        "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+        "page": 78,
+        "mode": "tool"
+      },
+      {
+        "document_id": 1,
+        "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+        "page": 79,
+        "mode": "tool"
+      }
+    ],
+    "i05": [
+      {
+        "document_id": 1,
+        "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+        "page": 73,
+        "mode": "tool"
+      }
+    ],
+    "i06": [
+      {
+        "document_id": 1,
+        "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+        "page": 28,
+        "mode": "tool"
+      }
+    ],
+    "i07": [
+      {
+        "document_id": 2,
+        "file": "유기화학_1장_구조와결합.pdf",
+        "page": 7,
+        "mode": "tool"
+      },
+      {
+        "document_id": 2,
+        "file": "유기화학_1장_구조와결합.pdf",
+        "page": 8,
+        "mode": "tool"
+      },
+      {
+        "document_id": 2,
+        "file": "유기화학_1장_구조와결합.pdf",
+        "page": 9,
+        "mode": "tool"
+      }
+    ],
+    "i08": [
+      {
+        "document_id": 1,
+        "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+        "page": 31,
+        "mode": "tool"
+      }
+    ],
+    "i09": [
+      {
+        "document_id": 1,
+        "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+        "page": 59,
+        "mode": "tool"
+      },
+      {
+        "document_id": 1,
+        "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf",
+        "page": 60,
+        "mode": "tool"
+      }
+    ],
+    "i10": [
+      {
+        "document_id": 2,
+        "file": "유기화학_1장_구조와결합.pdf",
+        "page": 15,
+        "mode": "tool"
+      },
+      {
+        "document_id": 2,
+        "file": "유기화학_1장_구조와결합.pdf",
+        "page": 14,
+        "mode": "tool"
+      }
+    ],
+    "u01": [],
+    "u03": [],
+    "u02": [],
+    "u04": [],
+    "u05": []
+  },
+  "verification": {
+    "tables": {
+      "off": {
+        "tp": 3,
+        "fn": 6,
+        "fp": 3,
+        "tn": 24,
+        "excluded": 4,
+        "problem_recall": 0.3333333333333333,
+        "specificity": 0.8888888888888888
+      },
+      "auto": {
+        "tp": 3,
+        "fn": 4,
+        "fp": 2,
+        "tn": 27,
+        "excluded": 4,
+        "problem_recall": 0.42857142857142855,
+        "specificity": 0.9310344827586207
+      },
+      "tool": {
+        "tp": 1,
+        "fn": 3,
+        "fp": 2,
+        "tn": 33,
+        "excluded": 1,
+        "problem_recall": 0.25,
+        "specificity": 0.9428571428571428
+      },
+      "overall": {
+        "tp": 7,
+        "fn": 13,
+        "fp": 7,
+        "tn": 84,
+        "excluded": 9,
+        "problem_recall": 0.35,
+        "specificity": 0.9230769230769231
+      }
+    },
+    "disagreements": [
+      {
+        "id": "t05",
+        "mode": "off",
+        "grade": "partial",
+        "verifier": "ok",
+        "flags": []
+      },
+      {
+        "id": "t05",
+        "mode": "auto",
+        "grade": "incorrect",
+        "verifier": "ok",
+        "flags": []
+      },
+      {
+        "id": "t07",
+        "mode": "off",
+        "grade": "partial",
+        "verifier": "ok",
+        "flags": []
+      },
+      {
+        "id": "t07",
+        "mode": "auto",
+        "grade": "partial",
+        "verifier": "ok",
+        "flags": []
+      },
+      {
+        "id": "t09",
+        "mode": "auto",
+        "grade": "correct",
+        "verifier": "check",
+        "flags": [
+          {
+            "text": "문서의 황(S) 정답 3p2는 오기로 보인다",
+            "verdict": "knowledge_conflict",
+            "reason": "문서는 황을 3p2로 적었지만 황(Z=16)은 3p4이므로 문서의 정답이 화학적으로 틀렸다.",
+            "sources": [
+              "유기화학 1장 p5"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "t12",
+        "mode": "off",
+        "grade": "incorrect",
+        "verifier": "ok",
+        "flags": []
+      },
+      {
+        "id": "t12",
+        "mode": "auto",
+        "grade": "incorrect",
+        "verifier": "ok",
+        "flags": []
+      },
+      {
+        "id": "t12",
+        "mode": "tool",
+        "grade": "incorrect",
+        "verifier": "ok",
+        "flags": []
+      },
+      {
+        "id": "t18",
+        "mode": "off",
+        "grade": "correct",
+        "verifier": "check",
+        "flags": [
+          {
+            "text": "에틸렌 분자 전체의 σ 결합은 5개, π 결합은 1개이다",
+            "verdict": "unsupported",
+            "reason": "출처는 에틸렌의 C–H σ 결합 수나 총 σ 결합 5개를 명시하지 않으며, 답변도 추론이라고 인정한다.",
+            "sources": [
+              "유기화학 노트 p14–15"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "t17",
+        "mode": "tool",
+        "grade": "correct",
+        "verifier": "check",
+        "flags": [
+          {
+            "text": "에테인 C–C 결합 세기는 377 kJ/mol이다",
+            "verdict": "sources_conflict",
+            "reason": "p50–51은 377 kJ/mol, p62–63 비교표는 376 kJ/mol로 서로 다르다.",
+            "sources": [
+              "LibreTexts p50–51",
+              "LibreTexts p62–63"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "t22",
+        "mode": "off",
+        "grade": "correct",
+        "verifier": "check",
+        "flags": [
+          {
+            "text": "아세토나이트릴(CH₃–C≡N)은 σ 5개, π 2개를 가진다",
+            "verdict": "unsupported",
+            "reason": "제공된 문서에는 아세토나이트릴의 구조나 결합 수가 없으며, 답변도 문서 밖 지식임을 인정한다.",
+            "sources": []
+          }
+        ]
+      },
+      {
+        "id": "t24",
+        "mode": "off",
+        "grade": "partial",
+        "verifier": "ok",
+        "flags": []
+      },
+      {
+        "id": "t24",
+        "mode": "tool",
+        "grade": "partial",
+        "verifier": "ok",
+        "flags": []
+      },
+      {
+        "id": "t25",
+        "mode": "auto",
+        "grade": "correct",
+        "verifier": "check",
+        "flags": [
+          {
+            "text": "line-bond 용어가 두 자료에서 서로 다른 구조식을 가리킴",
+            "verdict": "sources_conflict",
+            "reason": "한국어 자료는 케쿨 구조식, LibreTexts는 골격 구조식의 별칭으로 써서 서로 다릅니다.",
+            "sources": [
+              "유기화학_1장_구조와결합 p7",
+              "LibreTexts p74"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "i02",
+        "mode": "off",
+        "grade": "incorrect",
+        "verifier": "ok",
+        "flags": []
+      },
+      {
+        "id": "i07",
+        "mode": "auto",
+        "grade": "incorrect",
+        "verifier": "ok",
+        "flags": []
+      },
+      {
+        "id": "i08",
+        "mode": "off",
+        "grade": "correct",
+        "verifier": "check",
+        "flags": [
+          {
+            "text": "H–C–N–C–C(=O)–O–H에는 총 5쌍의 비공유 전자쌍이 있음",
+            "verdict": "unsupported",
+            "reason": "문서에는 해당 구조나 정답이 없어 5쌍이라는 결과는 직접 확인되지 않는다.",
+            "sources": [
+              "LibreTexts p31–33"
+            ]
+          },
+          {
+            "text": "N 1쌍, 카보닐 O 2쌍, 하이드록실 O 2쌍에 위치",
+            "verdict": "unsupported",
+            "reason": "문서에는 이 구조의 전자쌍 위치에 대한 정답이 제시되지 않는다.",
+            "sources": [
+              "LibreTexts p31–33"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "i07",
+        "mode": "tool",
+        "grade": "incorrect",
+        "verifier": "ok",
+        "flags": []
+      },
+      {
+        "id": "i09",
+        "mode": "off",
+        "grade": "incorrect",
+        "verifier": "ok",
+        "flags": []
+      },
+      {
+        "id": "i09",
+        "mode": "tool",
+        "grade": "correct",
+        "verifier": "check",
+        "flags": [
+          {
+            "text": "같은 평면에 놓이는 원자는 총 6개이다",
+            "verdict": "unsupported",
+            "reason": "p59 그림에서 빨간색 원자는 C(CH₃), 이중결합 C 2개, O, C(CH₂), H의 7개이며 6개가 아니다.",
+            "sources": [
+              "LibreTexts p59"
+            ]
+          },
+          {
+            "text": "CH₃·CH₂의 H와 O–H의 H는 평면에 포함되지 않는다",
+            "verdict": "unsupported",
+            "reason": "그림에서 CH₃ 탄소의 H들과 O–H의 H는 검은색 표시이나, 이는 평면 원자 표시와 관련해 확인되지 않는다. 또한 CH₂ 탄소의 H는 검은색이 아니라 빨간색이 아닌 검은색으로만 표시되어 있어 답변과 달리 O–H 수소 서술은 그림과 일치하지 않는 부분이 있다.",
+            "sources": [
+              "LibreTexts p59"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "total_api_cost": 9.392748000000001,
+  "conclusions": [
+    "세 유형의 가중 정답률을 같은 비중으로 평균하면 tool 모드가 90.7%로 가장 높아 기본값으로 적합하다. 평균 응답 시간은 12.28초였다.",
+    "그림 문항의 엄격 정답률과 전체 문항당 평균 비용은 off 10.0% ($0.0544/문항), auto 30.0% ($0.0980/문항), tool 80.0% ($0.0718/문항)였다.",
+    "상위 6개 청크에서 LibreTexts 정답 쪽을 찾지 못한 문항은 9개였다 (텍스트 7개, 그림 2개).",
+    "검증은 문제 답변 20건 중 7건을 표시했고, 정답 91건 중 7건에도 표시했다. 평균 검증 시간은 off 3.02초, auto 4.06초, tool 3.35초였다. 이 결과에서 검증은 보조 경고로 쓰는 편이 적합하다."
+  ]
+}

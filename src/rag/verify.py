@@ -76,13 +76,15 @@ def verify_answer(client, question, answer, answer_messages):
         messages=[{"role": "user", "content": verification_content(question, answer, answer_messages)}],
     )
     result = message.parsed_output
+    response_usage = getattr(message, "usage", None)
+    usage = {key: getattr(response_usage, key, 0) or 0 for key in USAGE_FIELDS}
     if message.stop_reason in {"refusal", "max_tokens"} or result is None:
-        return {"status": "error", "message": ERROR_MESSAGE}
+        return {"status": "error", "message": ERROR_MESSAGE, "usage": usage}
     data = result.model_dump()
     data["overall"] = "check" if any(claim.verdict != "supported" for claim in result.claims) else "ok"
     return {
         "status": "done",
         **data,
         "elapsed": perf_counter() - start,
-        "usage": {key: getattr(message.usage, key) or 0 for key in USAGE_FIELDS},
+        "usage": usage,
     }

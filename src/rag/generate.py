@@ -3,6 +3,7 @@ import re
 import sqlite3
 import unicodedata
 from collections.abc import Iterator
+from contextlib import nullcontext
 from dataclasses import asdict
 from io import BytesIO
 from pathlib import Path
@@ -49,9 +50,9 @@ class AnswerEvent(TypedDict):
     data: dict | list
 
 
-def claude_client() -> anthropic.Anthropic:
+def claude_client(**options) -> anthropic.Anthropic:
     load_dotenv()
-    client = anthropic.Anthropic()
+    client = anthropic.Anthropic(**options)
     if not (client.api_key or client.auth_token or client.credentials):
         client.close()
         raise ValueError("Claude credentials are unavailable. Set ANTHROPIC_API_KEY or run ant auth login.")
@@ -72,7 +73,12 @@ def translate_query(client: anthropic.Anthropic, question: str) -> str:
 
 
 def page_range(hit: Hit) -> tuple[int, int]:
-    return tuple(hit.locator.get("pages", (hit.locator["page"], hit.locator["page"])))
+    pages = hit.locator.get("pages")
+    if pages is not None:
+        first, last = pages
+        return first, last
+    page = hit.locator["page"]
+    return page, page
 
 
 def document_title(hit: Hit) -> str:
@@ -215,6 +221,7 @@ def generate(
     first_token = None
     totals = dict.fromkeys(USAGE_FIELDS, 0)
     terminal = None
+    api_failure = None
     for turn in range(1, 5 if mode == "tool" else 2):
         if cancelled.is_set():
             return
@@ -251,6 +258,9 @@ def generate(
                         positions[event.index, i] = length
                         citation_counts[event.index] = i + 1
                 message = stream.get_final_message()
+        except anthropic.APIError as exc:
+            api_failure = exc
+            break
         except ValueError as exc:
             if not str(exc).startswith("Unable to parse tool parameter JSON from model."):
                 raise
@@ -309,9 +319,12 @@ def generate(
         messages.append({"role": "user", "content": results})
 
     yield {"type": "usage", "data": {
-        **totals, "turns": turn, "viewed": viewed, "elapsed": perf_counter() - start if terminal else answer_elapsed,
+        **totals, "turns": turn, "viewed": viewed,
+        "elapsed": perf_counter() - start if terminal or api_failure else answer_elapsed,
         "time_to_first_token": first_token,
     }}
+    if api_failure:
+        raise api_failure
     if terminal:
         yield {"type": terminal[0], "data": {"message": terminal[1]}}
     else:
@@ -320,10 +333,10 @@ def generate(
 
 def answer_events(
     conn: sqlite3.Connection, config: Config, embedder: Embedder, question: str,
-    cancelled: Event | None = None,
+    cancelled: Event | None = None, *, client: anthropic.Anthropic | None = None,
 ) -> Iterator[AnswerEvent]:
     cancelled = cancelled if cancelled is not None else Event()
-    with claude_client() as client:
+    with (claude_client() if client is None else nullcontext(client)) as client:
         keywords = translate_query(client, question) if config.query_translate == "on" else ""
         if cancelled.is_set():
             return

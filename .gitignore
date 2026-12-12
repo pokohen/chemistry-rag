@@ -7,3 +7,12 @@ __pycache__/
 web/node_modules/
 web/dist/
 .DS_Store
+
+# Only the final evaluation report and its chart data belong in Git.
+/eval/reports/*
+!/eval/reports/2026-12-12T03-26-54.411304+00-00/
+/eval/reports/2026-12-12T03-26-54.411304+00-00/*
+!/eval/reports/2026-12-12T03-26-54.411304+00-00/report.md
+!/eval/reports/2026-12-12T03-26-54.411304+00-00/summary.json
+/eval/reports/**/runs.jsonl
+eval/submission/
