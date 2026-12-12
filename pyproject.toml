@@ -1,0 +1,32 @@
+[project]
+name = "rag-poc"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "pymupdf",
+    "sqlite-vec",
+    "pyyaml",
+    "python-dotenv",
+    "sentence-transformers>=6.3.0",
+    "anthropic>=2.20.0",
+    "pillow>=13.0.0",
+    "fastapi>=0.168.0",
+    "uvicorn>=0.56.0",
+    "python-multipart>=0.0.34",
+]
+
+[project.scripts]
+rag = "rag.cli:main"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rag"]

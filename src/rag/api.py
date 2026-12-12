@@ -1,0 +1,284 @@
+import asyncio
+import hashlib
+import json
+import shutil
+import unicodedata
+from contextlib import asynccontextmanager, closing
+from dataclasses import asdict, replace
+from pathlib import Path
+from threading import Event, Lock, Thread
+from typing import Literal
+from uuid import uuid4
+
+import anthropic
+import pymupdf
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from pydantic import BaseModel, Field
+
+from rag.config import Config
+from rag.db import open_db
+from rag.embed import BgeM3Embedder, Embedder
+from rag.generate import answer_events, claude_client
+from rag.ingest import ingest_pdf
+from rag.retrieve import retrieve
+
+
+MAX_UPLOAD = 50 * 1024 * 1024
+
+
+class AskBody(BaseModel):
+    question: str = Field(min_length=1, max_length=8000)
+    image_mode: Literal["off", "auto", "tool"] | None = None
+    translate: bool | Literal["on", "off"] | None = None
+    verify: bool | Literal["on", "off"] | None = None
+    k: int | None = Field(default=None, ge=3, le=10)
+
+
+class SharedEmbedder(Embedder):
+    def __init__(self, embedder: Embedder):
+        self.model, self.dim = embedder.model, embedder.dim
+        self.encoder = embedder
+        self.lock = Lock()
+
+    def embed(self, texts):
+        with self.lock:
+            return self.encoder.embed(texts)
+
+
+def create_app(config: Config | None = None, embedder: Embedder | None = None) -> FastAPI:
+    config = config or Config.load()
+    encoder = SharedEmbedder(embedder or BgeM3Embedder(config.embed_model))
+    uploads = (config.data_dir / "uploads").resolve()
+    dist = (config.data_dir.parent / "web" / "dist").resolve()
+
+    def connect():
+        return closing(open_db(config.db_path, encoder.model, config.embed_dim))
+
+    @asynccontextmanager
+    async def lifespan(_):
+        with connect() as conn:
+            conn.execute("PRAGMA journal_mode = WAL")
+            with conn:
+                conn.execute("UPDATE document_jobs SET status = 'error' WHERE status = 'indexing'")
+        yield
+
+    app = FastAPI(lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware, allow_origins=["http://localhost:5173"],
+        allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"],
+    )
+
+    @app.get("/api/health")
+    def health():
+        with connect() as conn:
+            documents = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+            chunks = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+        try:
+            with claude_client():
+                credentials = True
+        except Exception:
+            credentials = False
+        return {"ok": True, "documents": documents, "chunks": chunks,
+                "embed_model": encoder.model, "credentials": credentials}
+
+    @app.get("/api/search")
+    def search(q: str = Query(min_length=1, max_length=8000), k: int | None = Query(None, ge=3, le=10)):
+        if not q.strip():
+            raise HTTPException(422, "검색어를 입력해 주세요.")
+        with connect() as conn, conn:
+            conn.execute("BEGIN")
+            return [asdict(hit) for hit in retrieve(conn, replace(config, final_k=k or config.final_k), encoder, q)]
+
+    @app.post("/api/ask")
+    async def ask(body: AskBody, request: Request):
+        question = body.question.strip()
+        if not question:
+            raise HTTPException(422, "질문을 입력해 주세요.")
+        translate = body.translate
+        options = replace(
+            config, final_k=body.k or config.final_k, image_mode=body.image_mode or config.image_mode,
+            query_translate=config.query_translate if translate is None else ("on" if translate in (True, "on") else "off"),
+            verify=config.verify if body.verify is None else ("on" if body.verify in (True, "on") else "off"),
+        )
+
+        async def events():
+            loop = asyncio.get_running_loop()
+            queue = asyncio.Queue()
+            cancelled = Event()
+
+            def publish(event):
+                if not cancelled.is_set():
+                    loop.call_soon_threadsafe(queue.put_nowait, event)
+
+            def produce():
+                try:
+                    with connect() as conn, closing(answer_events(conn, options, encoder, question, cancelled)) as stream:
+                        for event in stream:
+                            if cancelled.is_set():
+                                break
+                            publish(event)
+                except anthropic.APIStatusError as exc:
+                    publish({"type": "error", "data": {"message": f"Claude 요청 실패 (HTTP {exc.status_code})"}})
+                except anthropic.APIError:
+                    publish({"type": "error", "data": {"message": "Claude에 연결할 수 없습니다."}})
+                except ValueError as exc:
+                    message = "응답 생성에 실패했습니다."
+                    if str(exc).startswith("Claude credentials are unavailable."):
+                        message = "서버에서 Claude 인증 정보를 설정해 주세요."
+                    publish({"type": "error", "data": {"message": message}})
+                except Exception:
+                    publish({"type": "error", "data": {"message": "응답 생성에 실패했습니다."}})
+                finally:
+                    publish(None)
+
+            Thread(target=produce, name="rag-answer", daemon=True).start()
+            try:
+                while not await request.is_disconnected():
+                    try:
+                        event = await asyncio.wait_for(queue.get(), timeout=0.25)
+                    except TimeoutError:
+                        continue
+                    if event is None:
+                        break
+                    yield f'event: {event["type"]}\ndata: {json.dumps(event["data"], ensure_ascii=False)}\n\n'
+            finally:
+                cancelled.set()
+
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    @app.get("/api/documents")
+    def documents():
+        with connect() as conn, conn:
+            conn.execute("BEGIN")
+            rows = conn.execute("""SELECT d.id, source_path, title, COALESCE(j.status, 'ready')
+                                   FROM documents d LEFT JOIN document_jobs j ON j.document_id = d.id
+                                   ORDER BY d.id""").fetchall()
+            result = []
+            for doc_id, path, title, status in rows:
+                pages, figures = conn.execute(
+                    "SELECT COUNT(*), COALESCE(SUM(has_figures), 0) FROM page_images WHERE document_id = ?",
+                    (doc_id,),
+                ).fetchone()
+                sections = conn.execute(
+                    """SELECT json_extract(locator, '$.section'), COUNT(*)
+                       FROM chunks WHERE document_id = ? GROUP BY 1 ORDER BY MIN(ord)""", (doc_id,)
+                ).fetchall()
+                result.append({"id": doc_id, "file": Path(path).name, "title": title, "pages": pages,
+                               "chunks": sum(count for _, count in sections), "figure_pages": figures,
+                               "sections": [section for section, _ in sections if section], "status": status})
+            return result
+
+    def index_upload(doc_id, path):
+        with connect() as conn:
+            try:
+                if ingest_pdf(path, conn, config, encoder, reserved_id=doc_id).status == "indexed":
+                    return
+            except Exception:
+                pass
+            with conn:
+                conn.execute("UPDATE document_jobs SET status = 'error' WHERE document_id = ?", (doc_id,))
+
+    @app.post("/api/documents", status_code=202)
+    def upload(file: UploadFile, background: BackgroundTasks):
+        name = unicodedata.normalize("NFC", Path((file.filename or "").replace("\\", "/")).name)
+        if not name.lower().endswith(".pdf"):
+            raise HTTPException(415, "PDF 파일만 올릴 수 있습니다.")
+        if file.size is not None and file.size > MAX_UPLOAD:
+            raise HTTPException(413, "파일은 50 MB 이하여야 합니다.")
+        path = uploads / uuid4().hex / name
+        path.parent.mkdir(parents=True)
+        keep = False
+        try:
+            digest = hashlib.sha256()
+            size = 0
+            with path.open("xb") as dst:
+                while data := file.file.read(1024 * 1024):
+                    size += len(data)
+                    if size > MAX_UPLOAD:
+                        raise HTTPException(413, "파일은 50 MB 이하여야 합니다.")
+                    digest.update(data)
+                    dst.write(data)
+            try:
+                with pymupdf.open(path) as pdf:
+                    if not pdf.is_pdf or pdf.needs_pass or not pdf.page_count:
+                        raise ValueError
+            except (pymupdf.FileDataError, ValueError):
+                raise HTTPException(415, "열 수 있는 PDF 파일을 올려 주세요.") from None
+
+            checksum = digest.hexdigest()
+            with connect() as conn, conn:
+                conn.execute("BEGIN IMMEDIATE")
+                existing = conn.execute("SELECT id FROM documents WHERE sha256 = ?", (checksum,)).fetchone()
+                if existing:
+                    return {"id": existing[0]}
+                doc_id = conn.execute(
+                    "INSERT INTO documents(source_path, source_type, title, sha256) VALUES (?, 'pdf', ?, ?)",
+                    (str(path), path.stem, checksum),
+                ).lastrowid
+                conn.execute("INSERT INTO document_jobs VALUES (?, 'indexing')", (doc_id,))
+            keep = True
+            background.add_task(index_upload, doc_id, path)
+            return {"id": doc_id}
+        finally:
+            if not keep:
+                shutil.rmtree(path.parent)
+
+    @app.delete("/api/documents/{doc_id}")
+    def delete_document(doc_id: int):
+        if not 1 <= doc_id < 2**63:
+            raise HTTPException(404, "문서를 찾을 수 없습니다.")
+        with connect() as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                """SELECT source_path, status FROM documents d LEFT JOIN document_jobs j
+                   ON j.document_id = d.id WHERE d.id = ?""", (doc_id,)
+            ).fetchone()
+            if not row:
+                raise HTTPException(404, "문서를 찾을 수 없습니다.")
+            path, status = row
+            if status == "indexing":
+                raise HTTPException(409, "색인이 완료된 뒤 삭제해 주세요.")
+            conn.execute("DELETE FROM chunks_vec WHERE chunk_id IN (SELECT id FROM chunks WHERE document_id = ?)",
+                         (doc_id,))
+            conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+            for folder in ("pages", "debug"):
+                directory = config.data_dir / folder / str(doc_id)
+                if directory.exists():
+                    shutil.rmtree(directory)
+            source = Path(path)
+            if source.absolute().is_relative_to(uploads) and source.resolve().is_relative_to(uploads):
+                source.unlink(missing_ok=True)
+                if source.parent.resolve() != uploads and source.parent.is_dir() and not any(source.parent.iterdir()):
+                    source.parent.rmdir()
+        return {"id": doc_id}
+
+    @app.get("/api/pages/{doc_id:int}/{page:int}")
+    def page_image(doc_id: int, page: int):
+        if not (1 <= doc_id < 2**63 and 1 <= page < 2**63):
+            raise HTTPException(404, "페이지를 찾을 수 없습니다.")
+        with connect() as conn:
+            row = conn.execute("SELECT path FROM page_images WHERE document_id = ? AND page = ?", (doc_id, page)).fetchone()
+        if row:
+            path = Path(row[0]).resolve()
+            if path.is_relative_to((config.data_dir / "pages").resolve()) and path.is_file():
+                return FileResponse(path, media_type="image/png")
+        raise HTTPException(404, "페이지를 찾을 수 없습니다.")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def frontend(path: str):
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(404)
+        asset = (dist / path).resolve()
+        if not asset.is_relative_to(dist):
+            raise HTTPException(404)
+        if asset.is_file():
+            return FileResponse(asset)
+        if (dist / "index.html").is_file():
+            return FileResponse(dist / "index.html")
+        return HTMLResponse("<!doctype html><meta charset=utf-8><p>웹 앱을 빌드해 주세요. "
+                            "<code>cd web &amp;&amp; npm install &amp;&amp; npm run build</code></p>")
+
+    return app
