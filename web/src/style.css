@@ -61,8 +61,8 @@ h3 { font-size: .88rem; }
 .upload-progress { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: .75rem; }
 progress { max-width: 75%; accent-color: var(--green); }
 .doc-list { margin-top: 12px; }
-.doc-list > summary { display: flex; align-items: center; justify-content: space-between; cursor: pointer; font-weight: 700; font-size: .8rem; padding: 6px 0; list-style: none; }
-.doc-list > summary span { color: var(--muted); font-weight: 500; font-size: .74rem; }
+.doc-list > summary { display: flex; align-items: center; cursor: pointer; font-weight: 700; font-size: .8rem; padding: 6px 0; list-style: none; }
+.doc-list > summary span { margin-left: auto; color: var(--muted); font-weight: 500; font-size: .74rem; }
 .doc-list > summary::before, .document > summary::before { content: "▸"; color: var(--muted); margin-right: 6px; transition: transform .15s; display: inline-block; }
 .doc-list[open] > summary::before, .document[open] > summary::before { transform: rotate(90deg); }
 .doc-list > summary::-webkit-details-marker, .document > summary::-webkit-details-marker { display: none; }
