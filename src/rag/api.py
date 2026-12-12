@@ -1,6 +1,8 @@
 import asyncio
 import hashlib
 import json
+import logging
+import queue
 import shutil
 import unicodedata
 from contextlib import asynccontextmanager, closing
@@ -12,7 +14,7 @@ from uuid import uuid4
 
 import anthropic
 import pymupdf
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, UploadFile
+from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -42,9 +44,14 @@ class SharedEmbedder(Embedder):
         self.encoder = embedder
         self.lock = Lock()
 
-    def embed(self, texts):
-        with self.lock:
-            return self.encoder.embed(texts)
+    def embed(self, texts, batch=16):
+        # Lock per small batch so a question's embedding can run between
+        # batches of a long indexing job instead of waiting for the whole file.
+        vectors = []
+        for start in range(0, len(texts), batch):
+            with self.lock:
+                vectors.extend(self.encoder.embed(texts[start:start + batch]))
+        return vectors
 
 
 def create_app(config: Config | None = None, embedder: Embedder | None = None) -> FastAPI:
@@ -56,15 +63,32 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
     def connect():
         return closing(open_db(config.db_path, encoder.model, config.embed_dim))
 
+    # One indexing worker processes uploads in order; parallel jobs on a
+    # small server only fight over the CPU and the embedding lock.
+    jobs: queue.Queue = queue.Queue()
+
+    def worker():
+        while True:
+            doc_id, path = jobs.get()
+            try:
+                index_upload(doc_id, path)
+            finally:
+                jobs.task_done()
+
     @asynccontextmanager
     async def lifespan(_):
         with connect() as conn:
             conn.execute("PRAGMA journal_mode = WAL")
-            with conn:
-                conn.execute("UPDATE document_jobs SET status = 'error' WHERE status = 'indexing'")
+            pending = conn.execute(
+                """SELECT d.id, d.source_path FROM documents d JOIN document_jobs j ON j.document_id = d.id
+                   WHERE j.status = 'indexing' ORDER BY d.id""").fetchall()
+        Thread(target=worker, name="indexer", daemon=True).start()
+        for doc_id, path in pending:  # resume jobs interrupted by a restart
+            jobs.put((doc_id, Path(path)))
         yield
 
     app = FastAPI(lifespan=lifespan)
+    app.state.wait_for_indexing = jobs.join
     app.add_middleware(
         CORSMiddleware, allow_origins=["http://localhost:5173"],
         allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"],
@@ -177,12 +201,12 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                 if ingest_pdf(path, conn, config, encoder, reserved_id=doc_id).status == "indexed":
                     return
             except Exception:
-                pass
+                logging.getLogger("rag.api").exception("Indexing failed for document %s", doc_id)
             with conn:
                 conn.execute("UPDATE document_jobs SET status = 'error' WHERE document_id = ?", (doc_id,))
 
     @app.post("/api/documents", status_code=202)
-    def upload(file: UploadFile, background: BackgroundTasks):
+    def upload(file: UploadFile):
         name = unicodedata.normalize("NFC", Path((file.filename or "").replace("\\", "/")).name)
         if not name.lower().endswith(".pdf"):
             raise HTTPException(415, "PDF 파일만 올릴 수 있습니다.")
@@ -220,7 +244,7 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                 ).lastrowid
                 conn.execute("INSERT INTO document_jobs VALUES (?, 'indexing')", (doc_id,))
             keep = True
-            background.add_task(index_upload, doc_id, path)
+            jobs.put((doc_id, path))
             return {"id": doc_id}
         finally:
             if not keep:

@@ -1,3 +1,4 @@
+import hashlib
 import json
 from contextlib import closing
 
@@ -57,6 +58,7 @@ def test_upload_search_delete_and_page_safety(tmp_path):
         response = client.post("/api/documents", files={"file": ("book.pdf", payload, "application/pdf")})
         assert response.status_code == 202
         doc_id = response.json()["id"]
+        client.app.state.wait_for_indexing()
         [doc] = client.get("/api/documents").json()
         assert (doc["id"], doc["file"], doc["pages"], doc["chunks"], doc["status"]) == (
             doc_id, "book.pdf", 1, 1, "ready")
@@ -86,6 +88,7 @@ def test_pdf_validation_and_failed_status(tmp_path):
         assert client.post("/api/documents", files={"file": ("book.txt", sample_pdf())}).status_code == 415
         response = client.post("/api/documents", files={"file": ("empty.pdf", sample_pdf(""))})
         assert response.status_code == 202
+        client.app.state.wait_for_indexing()
         assert client.get("/api/documents").json()[0]["status"] == "error"
         assert client.delete(f'/api/documents/{response.json()["id"]}').status_code == 200
 
@@ -99,3 +102,20 @@ def test_health_reports_only_credential_presence(tmp_path, monkeypatch):
                                    "embed_model": "fake", "credentials": True}
         assert key not in response.text
         assert "npm run build" in client.get("/").text
+
+
+def test_restart_resumes_interrupted_indexing(tmp_path):
+    config = config_for(tmp_path)
+    path = tmp_path / "uploads" / "job" / "book.pdf"
+    path.parent.mkdir(parents=True)
+    payload = sample_pdf()
+    path.write_bytes(payload)
+    with closing(open_db(config.db_path, "fake")) as conn, conn:
+        doc_id = conn.execute(
+            "INSERT INTO documents(source_path, source_type, title, sha256) VALUES (?, 'pdf', 'book', ?)",
+            (str(path), hashlib.sha256(payload).hexdigest())).lastrowid
+        conn.execute("INSERT INTO document_jobs VALUES (?, 'indexing')", (doc_id,))
+    with TestClient(create_app(config, FakeEmbedder())) as client:
+        client.app.state.wait_for_indexing()
+        [doc] = client.get("/api/documents").json()
+        assert (doc["id"], doc["status"], doc["chunks"]) == (doc_id, "ready", 1)
