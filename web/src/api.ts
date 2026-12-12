@@ -1,4 +1,9 @@
 export type ImageMode = 'off' | 'auto' | 'tool'
+export interface HistoryExchange {
+  question: string
+  answer: string
+  image_mode: ImageMode
+}
 export interface DocumentInfo {
   id: number
   file: string
@@ -36,6 +41,7 @@ export interface Hit {
 }
 
 export interface Usage {
+  duplicate?: boolean
   turns: number
   viewed: PageView[]
   input_tokens: number
@@ -60,6 +66,7 @@ export type Verification =
       usage: Pick<Usage, 'input_tokens' | 'output_tokens' | 'cache_read_input_tokens' | 'cache_creation_input_tokens'> }
 
 type EventData = {
+  duplicate: { index: number; similarity: number }
   hits: Hit[]
   page_view: PageView
   text: { delta: string; turn: number }
@@ -81,7 +88,8 @@ export const pageUrl = (page: Page) => `/api/pages/${page.document_id}/${page.pa
 export const pageAlt = (page: Page) => `${page.file} p${page.page}`
 
 export async function ask(
-  body: { question: string; image_mode: ImageMode; translate: boolean; verify: boolean; k: number },
+  body: { question: string; image_mode: ImageMode; translate: boolean; verify: boolean; k: number;
+    history?: HistoryExchange[]; force?: boolean },
   signal: AbortSignal,
   receive: (event: AskEvent) => void,
 ) {

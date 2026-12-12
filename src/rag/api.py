@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import queue
 import shutil
 import unicodedata
@@ -17,25 +18,71 @@ import pymupdf
 from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from rag.config import Config
 from rag.db import open_db
 from rag.embed import BgeM3Embedder, Embedder
-from rag.generate import answer_events, claude_client
+from rag.generate import REFUSAL_MESSAGE, answer_events, claude_client
 from rag.ingest import ingest_pdf
 from rag.retrieve import retrieve
 
 
 MAX_UPLOAD = 50 * 1024 * 1024
+HISTORY_LIMIT = 8_000
+ANSWER_LIMIT = 1_200
+ImageMode = Literal["off", "auto", "tool"]
+
+
+def clip_answer(answer: str, limit: int) -> str:
+    if len(answer) <= limit:
+        return answer
+    prefix = answer[:limit]
+    end = max((match.end() for match in re.finditer(r"[.!?。！？]+[\"'”’)]*(?=\s)", answer[:limit + 1])
+               if match.end() <= limit), default=0)
+    return prefix[:end or limit].rstrip()
+
+
+class HistoryExchange(BaseModel):
+    question: str = Field(max_length=HISTORY_LIMIT)
+    answer: str = Field(max_length=ANSWER_LIMIT)
+    image_mode: ImageMode | None = None
+    status: Literal["done", "refusal", "error"] = "done"
+
+    @field_validator("question", "answer", mode="before")
+    @classmethod
+    def trim_text(cls, value, info):
+        if not isinstance(value, str):
+            return value
+        value = value.strip()
+        return clip_answer(value, ANSWER_LIMIT) if info.field_name == "answer" else value[:HISTORY_LIMIT]
 
 
 class AskBody(BaseModel):
     question: str = Field(min_length=1, max_length=8000)
-    image_mode: Literal["off", "auto", "tool"] | None = None
+    image_mode: ImageMode | None = None
     translate: bool | Literal["on", "off"] | None = None
     verify: bool | Literal["on", "off"] | None = None
     k: int | None = Field(default=None, ge=3, le=10)
+    history: list[HistoryExchange] = Field(default_factory=list)
+    force: bool = False
+
+
+def trim_history(history: list[HistoryExchange]) -> list[tuple[int, HistoryExchange]]:
+    retained = []
+    remaining = HISTORY_LIMIT
+    first = max(0, len(history) - 6)
+    for index in range(len(history) - 1, first - 1, -1):
+        item = history[index]
+        if not item.question or not item.answer or item.status != "done" or item.answer == REFUSAL_MESSAGE:
+            continue
+        answer = clip_answer(item.answer, remaining - 1) if remaining > 1 else ""
+        question = item.question[:remaining - len(answer)].rstrip()
+        if not answer or not question:
+            break
+        retained.append((index, item.model_copy(update={"question": question, "answer": answer})))
+        remaining -= len(question) + len(answer)
+    return retained[::-1]
 
 
 class SharedEmbedder(Embedder):
@@ -126,6 +173,7 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
             query_translate=config.query_translate if translate is None else ("on" if translate in (True, "on") else "off"),
             verify=config.verify if body.verify is None else ("on" if body.verify in (True, "on") else "off"),
         )
+        history = trim_history(body.history)
 
         async def events():
             loop = asyncio.get_running_loop()
@@ -138,7 +186,27 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
 
             def produce():
                 try:
-                    with connect() as conn, closing(answer_events(conn, options, encoder, question, cancelled)) as stream:
+                    matching = [(index, item.question) for index, item in history
+                                if item.image_mode in (None, options.image_mode)]
+                    if matching and not body.force:
+                        current, *previous = encoder.embed([question, *(q for _, q in matching)])
+                        similarity, index = max(
+                            (min(1.0, sum(a * b for a, b in zip(current, vector))), index)
+                            for (index, _), vector in zip(matching, previous)
+                        )
+                        if similarity >= options.duplicate_threshold:
+                            publish({"type": "duplicate", "data": {"index": index, "similarity": similarity}})
+                            publish({"type": "usage", "data": {
+                                "input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0,
+                                "cache_creation_input_tokens": 0, "turns": 0, "viewed": [], "elapsed": 0,
+                                "time_to_first_token": 0, "duplicate": True,
+                            }})
+                            publish({"type": "done", "data": {}})
+                            return
+                    context = {"history": [(item.question, item.answer) for _, item in history]} if history else {}
+                    with connect() as conn, closing(
+                        answer_events(conn, options, encoder, question, cancelled, **context)
+                    ) as stream:
                         for event in stream:
                             if cancelled.is_set():
                                 break

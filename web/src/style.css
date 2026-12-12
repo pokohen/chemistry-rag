@@ -47,7 +47,7 @@ h3 { font-size: .88rem; }
 .panel-section { padding: 18px; }
 .panel-section + .panel-section { border-top: 1px solid var(--line); }
 .section-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 13px; }
-.section-heading span, .chat-heading > span { color: var(--muted); font-size: .76rem; }
+.section-heading span, .chat-heading > button { color: var(--muted); font-size: .76rem; }
 .dropzone {
   position: relative; display: grid; justify-items: center; gap: 6px; padding: 15px 6px;
   text-align: center; border: 1px dashed #9fb8a9; border-radius: 9px; background: #f4f8f0; cursor: pointer;
@@ -115,6 +115,8 @@ select { color: var(--ink); background: var(--paper); padding: 3px 6px; border: 
 .exchange:last-child { border-bottom: 0; }
 .question { background: var(--soft); border-radius: 12px 12px 3px 12px; padding: 11px 15px; width: fit-content; max-width: 94%; margin: 0 0 20px auto; font-weight: 650; font-size: .88rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .answer-heading { display: flex; align-items: center; gap: 8px; font-size: .88rem; margin-bottom: 10px; }
+.duplicate-card { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; font-size: .82rem; }
+.answer-highlight { outline: 2px solid var(--green); outline-offset: 5px; border-radius: 4px; }
 .answer-icon { width: 25px; height: 25px; border-radius: 6px; }
 .answer-heading button { margin-left: auto; font-size: .76rem; }
 .answer { font-size: .91rem; line-height: 1.75; overflow-wrap: anywhere; }

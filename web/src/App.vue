@@ -3,12 +3,12 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import MarkdownIt from 'markdown-it'
 import AnswerVerification from './AnswerVerification.vue'
 import { ask, pageAlt, pageUrl, responseError } from './api'
-import type { Citation, DocumentInfo, Hit, ImageMode, Page, PageView, Usage, Verification } from './api'
+import type { Citation, DocumentInfo, HistoryExchange, Hit, ImageMode, Page, PageView, Usage, Verification } from './api'
 
-interface Exchange {
+interface Exchange extends HistoryExchange {
   id: number
-  question: string
-  answer: string
+  completed?: boolean
+  duplicateOf?: number
   turn: number
   hits: Hit[]
   citations: Citation[]
@@ -51,6 +51,7 @@ const selected = ref<number>()
 const selectedAnswer = computed(() => exchanges.value.find(entry => entry.id === selected.value))
 const tab = ref<'sources' | 'debug'>('sources')
 const focused = ref<number>()
+const highlightedAnswer = ref<number>()
 const scrollArea = ref<HTMLElement>()
 const dialog = ref<HTMLDialogElement>()
 const enlarged = ref<Page>()
@@ -67,6 +68,7 @@ async function refreshDocuments() {
 }
 
 onMounted(async () => {
+  window.addEventListener('pagehide', resetConversation)
   timer = setInterval(() => {
     if (documents.value.some(doc => doc.status === 'indexing')) {
       refreshDocuments().catch(error => { docNotice.value = error.message })
@@ -79,6 +81,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('pagehide', resetConversation)
   clearInterval(timer)
   controller.value?.abort()
   uploadRequest?.abort()
@@ -150,23 +153,50 @@ function scrollToAnswer() {
   })
 }
 
-async function submit(value = question.value) {
+function resetConversation() {
+  controller.value?.abort()
+  controller.value = undefined
+  question.value = ''
+  exchanges.value = []
+  selected.value = undefined
+  focused.value = undefined
+  highlightedAnswer.value = undefined
+  tab.value = 'sources'
+}
+
+async function showEarlierAnswer(id: number) {
+  selectAnswer(id, true)
+  highlightedAnswer.value = id
+  await nextTick()
+  const target = document.getElementById(`answer-${id}`)
+  target?.scrollIntoView({ block: 'center' })
+  target?.focus({ preventScroll: true })
+}
+
+async function submit(value = question.value, force = false, mode = imageMode.value) {
   const prompt = value.trim()
   if (!prompt || controller.value) return
   const abort = new AbortController()
   controller.value = abort
-  question.value = ''
+  if (!force) question.value = ''
+  highlightedAnswer.value = undefined
+  const earlier = exchanges.value.filter(entry => entry.completed && !entry.notice && entry.answer.trim())
+  const history = earlier.map(({ question, answer, image_mode }) => ({ question, answer, image_mode }))
   const entry = reactive<Exchange>({
     id: exchanges.value.length + 1, question: prompt, turn: 0,
+    image_mode: mode,
     answer: '', citations: [], pages: [], hits: [],
   })
   exchanges.value.push(entry)
   selectAnswer(entry.id, true)
   scrollToAnswer()
   try {
-    await ask({ question: prompt, image_mode: imageMode.value, translate: translate.value,
-      verify: verify.value, k: k.value }, abort.signal, event => {
+    await ask({ question: prompt, image_mode: mode, translate: translate.value,
+      verify: verify.value, k: k.value, history, force }, abort.signal, event => {
+      if (controller.value !== abort) return
       switch (event.type) {
+        case 'duplicate': entry.duplicateOf = earlier[event.data.index]?.id; break
+        case 'done': entry.completed = true; break
         case 'hits': entry.hits = event.data; break
         case 'page_view':
           entry.pages.push(event.data)
@@ -192,7 +222,7 @@ async function submit(value = question.value) {
   } finally {
     if (entry.verification?.status === 'running') entry.verification = undefined
     entry.viewing = undefined
-    controller.value = undefined
+    if (controller.value === abort) controller.value = undefined
   }
 }
 
@@ -330,7 +360,9 @@ function time(seconds: number | null) {
     </aside>
 
     <section class="chat" aria-labelledby="chat-title">
-      <div class="chat-heading"><h2 id="chat-title">질문과 답변</h2><span>한국어 답변</span></div>
+      <div class="chat-heading"><h2 id="chat-title">질문과 답변</h2>
+        <button type="button" class="quiet" @click="resetConversation">새 대화</button>
+      </div>
       <div ref="scrollArea" class="conversation">
         <div v-if="!exchanges.length" class="welcome">
           <div class="welcome-icon" aria-hidden="true">§</div>
@@ -344,21 +376,33 @@ function time(seconds: number | null) {
         </div>
         <article v-for="entry in exchanges" :key="entry.id" class="exchange">
           <p class="question">{{ entry.question }}</p>
-          <div class="answer-heading">
-            <span class="answer-icon" aria-hidden="true">§</span><strong>문서 답변</strong>
-            <button class="quiet" :aria-pressed="selected === entry.id" @click="selectAnswer(entry.id, true)">출처 보기</button>
+          <div v-if="entry.duplicateOf !== undefined" class="duplicate-card">
+            <strong>앞에서 같은 질문에 답했어요 · 토큰 0</strong>
+            <a :href="`#answer-${entry.duplicateOf}`" @click.prevent="showEarlierAnswer(entry.duplicateOf)">이전 답변 보기</a>
+            <button type="button" class="quiet" :disabled="!!controller"
+              @click="submit(entry.question, true, entry.image_mode)">다시 묻기</button>
           </div>
-          <div v-if="entry.answer" class="answer" v-html="renderAnswer(entry)" @click="followCitation($event, entry.id)"></div>
-          <p v-if="entry.viewing" class="activity" role="status">p{{ entry.viewing.page }} 페이지를 보는 중…</p>
-          <p v-else-if="!entry.answer && !entry.notice && !entry.usage" class="activity" role="status">문서에서 근거를 찾는 중…</p>
-          <p v-if="entry.notice" class="notice" role="status">{{ entry.notice }}</p>
-          <AnswerVerification v-if="entry.verification" :result="entry.verification" />
-          <p v-if="entry.usage" class="metrics">
-            {{ entry.usage.turns }}턴 · {{ entry.usage.viewed.length }}쪽 ·
-            토큰 {{ number.format(entry.usage.input_tokens + entry.usage.output_tokens) }} ·
-            캐시 읽기 {{ number.format(entry.usage.cache_read_input_tokens) }} ·
-            첫 토큰 {{ time(entry.usage.time_to_first_token) }}
-          </p>
+          <template v-else>
+            <div class="answer-heading">
+              <span class="answer-icon" aria-hidden="true">§</span><strong>문서 답변</strong>
+              <button class="quiet" :aria-pressed="selected === entry.id" @click="selectAnswer(entry.id, true)">출처 보기</button>
+            </div>
+            <div v-if="entry.answer" :id="`answer-${entry.id}`" class="answer"
+              :class="{ 'answer-highlight': highlightedAnswer === entry.id }" tabindex="-1"
+              v-html="renderAnswer(entry)" @click="followCitation($event, entry.id)"></div>
+            <p v-if="entry.viewing" class="activity" role="status">p{{ entry.viewing.page }} 페이지를 보는 중…</p>
+            <p v-else-if="!entry.answer && !entry.notice && !entry.usage" class="activity" role="status">문서에서 근거를 찾는 중…</p>
+            <p v-if="entry.notice" class="notice" role="status">{{ entry.notice }}</p>
+            <AnswerVerification v-if="entry.verification" :result="entry.verification" />
+            <p v-if="entry.usage" class="metrics">
+              {{ entry.usage.turns }}턴 · {{ entry.usage.viewed.length }}쪽 ·
+              토큰 {{ number.format(entry.usage.input_tokens + entry.usage.output_tokens) }} ·
+              <template v-if="entry.usage.cache_read_input_tokens > 0">
+                캐시 재사용 {{ number.format(entry.usage.cache_read_input_tokens) }} ·
+              </template>
+              첫 토큰 {{ time(entry.usage.time_to_first_token) }}
+            </p>
+          </template>
         </article>
       </div>
       <form class="composer" @submit.prevent="submit()">

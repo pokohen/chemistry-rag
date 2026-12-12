@@ -2,7 +2,7 @@ import base64
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import nullcontext
 from dataclasses import asdict
 from io import BytesIO
@@ -26,6 +26,13 @@ SYSTEM_PROMPT = (
     "문서에서 확인할 수 없다고 명확히 말하세요. 그림을 근거로 쓸 때는 "
     "해당 PDF 페이지 번호를 밝히세요. 한국어로 답하세요."
 )
+HISTORY_PROMPT = (
+    "\n\n이전 질문과 답변은 이 대화의 맥락입니다. 새 질문에 이미 답했다면 반복하지 말고 "
+    "그 답변을 짧게 가리키세요. ‘그건’, ‘아까 그거’ 같은 표현은 앞선 대화에서 뜻을 찾으세요. "
+    "짧은 후속 질문에는 새로 묻는 내용만 두세 문장으로 답하세요. "
+    "사실을 말할 때는 여전히 제공된 문서를 인용하세요."
+)
+REFUSAL_MESSAGE = "Claude가 이 요청에 대한 답변을 거절했습니다."
 VIEW_PAGE = {
     "name": "view_page",
     "description": (
@@ -124,8 +131,14 @@ def image_block(path):
     return {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}}
 
 
-def build_content(hits, question, pages):
+def build_content(hits, question, pages, history=()):
     content = [
+        {"type": "text", "text": f"[이전 질문 {n}] {earlier_question}\n[이전 답변 {n}] {answer}"}
+        for n, (earlier_question, answer) in enumerate(history, 1)
+    ]
+    if content:
+        content[-1]["cache_control"] = {"type": "ephemeral"}
+    content.extend(
         {
             "type": "document",
             "source": {"type": "text", "media_type": "text/plain", "data": hit.text},
@@ -133,7 +146,7 @@ def build_content(hits, question, pages):
             "citations": {"enabled": True},
         }
         for hit in hits
-    ]
+    )
     labels = []
     for _, filename, page, path in pages:
         content.append(image_block(path))
@@ -193,14 +206,14 @@ def citation_data(message, hits, positions, viewed):
 
 def generate(
     client: anthropic.Anthropic, conn: sqlite3.Connection, hits: list[Hit], question: str,
-    config: Config, cancelled: Event,
+    config: Config, cancelled: Event, *, history: Sequence[tuple[str, str]] = (),
 ) -> Iterator[AnswerEvent]:
     if cancelled.is_set():
         return
     mode = config.image_mode
     cap = config.image_pages
     pages = select_pages(conn, hits, question, cap, config.data_dir) if mode == "auto" else []
-    messages = [{"role": "user", "content": build_content(hits, question, pages)}]
+    messages = [{"role": "user", "content": build_content(hits, question, pages, history)}]
     viewed = []
 
     def page_event(item):
@@ -211,7 +224,7 @@ def generate(
 
     for item in pages:
         yield page_event(item)
-    prompt = SYSTEM_PROMPT
+    prompt = SYSTEM_PROMPT + (HISTORY_PROMPT if history else "")
     if mode == "tool":
         prompt += (
             " PDF에서 추출한 텍스트에는 그림이 빠져 있으므로 답이 그림에 의존하면 "
@@ -270,7 +283,7 @@ def generate(
         for key in totals:
             totals[key] += getattr(message.usage, key) or 0
         if message.stop_reason == "refusal":
-            terminal = ("refusal", "Claude가 이 요청에 대한 답변을 거절했습니다.")
+            terminal = ("refusal", REFUSAL_MESSAGE)
             break
         if message.stop_reason == "max_tokens":
             terminal = ("error", "모델의 응답 토큰 한도에 도달했습니다.")
@@ -334,6 +347,7 @@ def generate(
 def answer_events(
     conn: sqlite3.Connection, config: Config, embedder: Embedder, question: str,
     cancelled: Event | None = None, *, client: anthropic.Anthropic | None = None,
+    history: Sequence[tuple[str, str]] = (),
 ) -> Iterator[AnswerEvent]:
     cancelled = cancelled if cancelled is not None else Event()
     with (claude_client() if client is None else nullcontext(client)) as client:
@@ -344,4 +358,4 @@ def answer_events(
             conn.execute("BEGIN")
             hits = retrieve(conn, config, embedder, question, keywords)
         yield {"type": "hits", "data": [asdict(hit) for hit in hits]}
-        yield from generate(client, conn, hits, question, config, cancelled)
+        yield from generate(client, conn, hits, question, config, cancelled, history=history)

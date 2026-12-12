@@ -3,9 +3,10 @@ import json
 from contextlib import closing
 
 import pymupdf
+import pytest
 from fastapi.testclient import TestClient
 
-from rag.api import create_app
+from rag.api import AskBody, create_app, trim_history
 from rag.config import Config
 from rag.db import open_db
 from rag.embed import FakeEmbedder
@@ -49,6 +50,63 @@ def test_sse_event_order_and_format(tmp_path, monkeypatch):
             frames = response.read().decode().strip().split("\n\n")
     assert [(kind.removeprefix("event: "), json.loads(data.removeprefix("data: ")))
             for kind, data in (frame.splitlines() for frame in frames)] == expected
+
+
+def test_history_limits_and_original_indices():
+    body = AskBody(question="question", history=[
+        {"question": "outside the last six", "answer": "old"},
+        {"question": "empty", "answer": "  "},
+        {"question": "refused", "answer": "partial", "status": "refusal"},
+        {"question": "failed", "answer": "partial", "status": "error"},
+        {"question": "sentence", "answer": "A complete sentence. " + "x" * 1300},
+        {"question": "oversized", "answer": "x" * 1300},
+        {"question": "q" * 8001, "answer": "most recent"},
+    ])
+    assert body.history[4].answer == "A complete sentence."
+    assert len(body.history[5].answer) == 1200
+    assert len(body.history[6].question) == 8000
+    assert [index for index, _ in trim_history(body.history[:-1] + [
+        body.history[-1].model_copy(update={"question": "new"}),
+    ])] == [4, 5, 6]
+    [(index, item)] = trim_history(body.history)
+    assert index == 6 and len(item.answer) + len(item.question) == 8000
+
+
+@pytest.mark.parametrize("mode,force,reused", [(None, False, True), ("off", False, True),
+                                              ("tool", False, False), ("off", True, False)])
+def test_duplicate_skip_and_bypasses(tmp_path, monkeypatch, mode, force, reused):
+    class FixedEmbedder(FakeEmbedder):
+        def embed(self, texts):
+            assert texts == ["current", "previous"]
+            return [[1.0, 0.0], [0.95, (1 - 0.95**2)**0.5]]
+
+    calls = []
+
+    def answer(conn, config, embedder, question, cancelled, *, history):
+        calls.append((question, history))
+        yield {"type": "done", "data": {}}
+
+    def unexpected_retrieval(*args, **kwargs):
+        pytest.fail("Unexpected retrieval")
+
+    monkeypatch.setattr("rag.api.answer_events", answer)
+    monkeypatch.setattr("rag.generate.retrieve", unexpected_retrieval)
+    with TestClient(create_app(config_for(tmp_path), FixedEmbedder())) as client:
+        response = client.post("/api/ask", json={
+            "question": "current", "image_mode": "off", "force": force,
+            "history": [{"question": "skipped", "answer": ""},
+                        {"question": "previous", "answer": "answer", "image_mode": mode}],
+        })
+    frames = [frame.splitlines() for frame in response.text.strip().split("\n\n")]
+    if reused:
+        assert [kind for kind, _ in frames] == ["event: duplicate", "event: usage", "event: done"]
+        assert json.loads(frames[0][1][6:]) == {"index": 1, "similarity": 0.95}
+        usage = json.loads(frames[1][1][6:])
+        assert usage["duplicate"] and all(value == 0 for key, value in usage.items() if "tokens" in key)
+        assert not calls
+    else:
+        assert [kind for kind, _ in frames] == ["event: done"]
+        assert calls == [("current", [("previous", "answer")])]
 
 
 def test_upload_search_delete_and_page_safety(tmp_path):

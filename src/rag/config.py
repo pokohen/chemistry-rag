@@ -22,6 +22,7 @@ class Config:
     image_mode: str = "auto"
     image_pages: int = 3
     verify: str = "on"
+    duplicate_threshold: float = 0.92
 
     @classmethod
     def load(cls, path: Path = Path("config.yaml")) -> "Config":

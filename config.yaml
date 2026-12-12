@@ -10,6 +10,8 @@ query_translate: "off"
 image_mode: "auto"
 image_pages: 3
 verify: "on"
+# Tuned on the M6 comparison pairs. Config's fallback is 0.92.
+duplicate_threshold: 0.977
 db_path: data/rag.db
 section_maps:
   LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf:

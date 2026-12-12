@@ -1,14 +1,16 @@
 import base64
-from contextlib import closing
+from contextlib import closing, nullcontext
 from io import BytesIO
+from threading import Event
 from types import SimpleNamespace
 
 from PIL import Image
 
 from rag.config import Config
 from rag.db import open_db
-from rag.generate import build_content, citation_data, resolve_page, select_pages
+from rag.generate import HISTORY_PROMPT, SYSTEM_PROMPT, build_content, citation_data, generate, resolve_page, select_pages
 from rag.retrieve import Hit
+from rag.verify import USAGE_FIELDS, verification_content
 
 
 def hit(rank, first, last):
@@ -56,6 +58,40 @@ def test_citations_preserve_sentence_offsets():
                              [{"document_id": 1, "page": 3}])
     assert result["offsets"] == [6, 14]
     assert result["page"] == 3
+
+
+def test_history_prompt_and_verification_sources(tmp_path):
+    config = Config(500, .15, 72, "fake", 1024, tmp_path / "rag.db", tmp_path,
+                    image_mode="off", verify="off")
+    hits = [hit(1, 1, 3)]
+    requests = []
+
+    class EmptyStream(list):
+        def get_final_message(self):
+            return SimpleNamespace(stop_reason="end_turn", content=[],
+                                   usage=SimpleNamespace(**dict.fromkeys(USAGE_FIELDS, 0)))
+
+    def stream(**request):
+        requests.append(request)
+        return nullcontext(EmptyStream())
+
+    client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=stream)))
+    list(generate(client, None, hits, "current", config, Event()))
+    list(generate(client, None, hits, "current", config, Event(),
+                  history=[("first", "one"), ("second", "two")]))
+    assert requests[0]["system"][0]["text"] == SYSTEM_PROMPT
+    assert requests[1]["system"][0]["text"] == SYSTEM_PROMPT + HISTORY_PROMPT
+    [turn] = requests[1]["messages"]
+    assert turn["role"] == "user"
+    assert turn["content"][:2] == [
+        {"type": "text", "text": "[이전 질문 1] first\n[이전 답변 1] one"},
+        {"type": "text", "text": "[이전 질문 2] second\n[이전 답변 2] two",
+         "cache_control": {"type": "ephemeral"}},
+    ]
+    assert turn["content"][2:] == requests[0]["messages"][0]["content"]
+    assert [index for index, block in enumerate(turn["content"]) if "cache_control" in block] == [1]
+    assert verification_content("current", "answer", [turn]) == verification_content(
+        "current", "answer", requests[0]["messages"])
 
 
 def test_new_and_legacy_image_config(tmp_path):

@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG PoC 상세 설계 v0.5</title>
+<meta name="claude:search" content="로컬 RAG PoC의 설계 문서 사이트. 문서 인덱싱, 하이브리드 검색, Claude 답변 생성, 페이지 이미지 전달, 텍스트와 이미지 비교 평가 흐름과 정답셋 40문항을 지하철 노선도 스타일의 다이어그램으로 보여준다. 기술 스택, SQLite 스키마, 마일스톤, 열린 질문을 한 페이지에서 읽는 아키텍처 문서.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#111418,#e9edf2);--mute:light-dark(#5a6270,#9aa3b0);--line:light-dark(#e3e6ea,#262b33);--panel:light-dark(#f5f7fa,#161a21);
+--red:#e6261f;--blue:light-dark(#0a5cff,#4d8bff);--amber:#ffb400;--green:#00a05a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Figtree,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:800;font-size:clamp(32px,5vw,50px);line-height:1.08;margin:0 0 12px;letter-spacing:-.01em}
+h2{font-weight:800;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 10px}
+h3{font-size:18px;margin:22px 0 6px}
+p{margin:0 0 12px;max-width:70ch}
+.lede{font-size:18px;color:var(--mute);max-width:66ch}
+.hero{border-top:10px solid var(--red)}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .scroll{display:flex;gap:4px;padding:8px max(5vw,16px);max-width:1240px;margin:0 auto}
+nav a{flex:none;color:var(--ink);text-decoration:none;padding:10px 12px;border-radius:999px;font-weight:600;font-size:15px}
+nav a:hover,nav a:focus-visible{background:var(--panel);outline:none}
+@media(max-width:900px){nav{position:static}}
+.scroll{overflow-x:auto}
+figure{margin:18px 0 0}
+figure svg{width:100%;height:auto;display:block}
+.dia{overflow-x:auto}
+.dia svg{min-width:720px}
+figcaption{color:var(--mute);font-size:14.5px;margin-top:8px;max-width:80ch}
+.alt{background:var(--panel)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;margin-top:22px}
+.kpi{border-top:4px solid var(--c);padding:10px 0 0}
+.kpi b{display:block;font-size:32px;line-height:1.1;font-weight:800}
+.kpi span{color:var(--mute);font-size:14.5px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin-top:10px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mute);font-size:14px}
+code{font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--panel);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.alt code{background:var(--bg)}
+pre{overflow-x:auto;background:var(--panel);padding:14px 16px;border-radius:8px;font:13.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;margin:0}
+.alt pre{background:var(--bg)}
+pre code{background:none;padding:0}
+.code{position:relative;margin-top:12px}
+.code button{position:absolute;top:8px;right:8px;min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:600 14px Figtree,sans-serif;cursor:pointer}
+.code button:focus-visible{outline:2px solid var(--blue)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:28px}
+.note{border-left:4px solid var(--amber);padding:6px 0 6px 14px;margin:14px 0;max-width:76ch}
+.steps{display:grid;gap:10px;margin-top:16px}
+.step{display:grid;grid-template-columns:56px minmax(0,1fr) minmax(0,1.1fr);gap:14px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line)}
+.dot{width:44px;height:44px;border-radius:50%;border:5px solid var(--green);display:grid;place-items:center;font-weight:800;font-size:15px}
+.step b{font-size:17px}
+.step span{color:var(--mute);font-size:15px}
+@media(max-width:640px){.step{grid-template-columns:52px minmax(0,1fr)}.step span{grid-column:2}}
+.mix{display:flex;gap:3px;margin:14px 0 10px;border-radius:6px;overflow:hidden}
+.mix span{background:var(--c);color:#fff;font-weight:600;font-size:14px;padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 4px}
+.filters button{min-height:44px;padding:0 16px;border:1.5px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink);font:600 15px Figtree,sans-serif;cursor:pointer}
+.filters button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.filters button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.gs td:first-child{white-space:nowrap;font-weight:600}
+.gs .ty{display:block;font-size:12.5px;font-weight:600;color:var(--c)}
+.gs td:last-child{white-space:nowrap;color:var(--mute)}
+details.map{margin-top:18px}details.map summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.secmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin:8px 0}
+.secmap div{background:var(--bg);border-left:4px solid var(--blue);padding:6px 10px;font-size:14.5px}
+.secmap b{display:block}
+@media(max-width:600px){.gs td:first-child,.gs td:last-child{white-space:normal}}
+ol.q{padding-left:22px;max-width:70ch}ol.q li{margin-bottom:6px}
+footer{color:var(--mute);font-size:14px}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:2px 8px;border-radius:999px;border:1.5px solid var(--c);margin-right:4px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero">
+<div class="wrap">
+<h1>RAG PoC: 문서를 넣고, 출처와 함께 답하고, 점수로 증명한다</h1>
+<p class="lede">PDF·Word 문서와 코드·DB 데이터를 SQLite 하나에 인덱싱하고, Claude가 출처를 달아 답하며, 평가 스크립트로 품질을 수치화하는 로컬 PoC. 그림이 중요한 유기화학 문서를 위해 페이지 이미지도 Claude에 함께 보낸다. 설계 v0.5 · 2026-12-12</p>
+
+<figure>
+<div class="dia">
+<svg viewBox="0 0 1000 450" role="img" aria-label="전체 구조: 업로드는 파란 노선으로 로더, 청크, 임베딩, 저장을 거쳐 SQLite에 쓰이고, 질문은 빨간 노선으로 질문 임베딩, 하이브리드 검색, RRF 병합, 상위 6개 선택, Claude를 거쳐 출처가 달린 답변으로 UI에 돌아온다.">
+<defs>
+<marker id="ab" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--blue)"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--red)"/></marker>
+<marker id="ak" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+</defs>
+<g font-family="Figtree,sans-serif" fill="currentColor" font-size="13">
+<!-- UI -->
+<rect x="20" y="150" width="150" height="120" rx="12" fill="var(--panel)" stroke="currentColor" stroke-width="2"/>
+<text x="95" y="200" text-anchor="middle" font-weight="800" font-size="16">Vue + FastAPI</text>
+<text x="95" y="222" text-anchor="middle" fill="var(--mute)">채팅 · 업로드</text>
+<text x="95" y="240" text-anchor="middle" fill="var(--mute)">출처 · 디버그</text>
+
+<!-- ingest line -->
+<polyline points="70,150 70,70 820,70" fill="none" stroke="var(--blue)" stroke-width="8" stroke-linejoin="round"/>
+<line x1="820" y1="70" x2="820" y2="164" stroke="var(--blue)" stroke-width="8" marker-end="url(#ab)"/>
+<text x="84" y="58" font-weight="800" fill="var(--blue)">업로드 →</text>
+<g font-weight="600">
+<circle cx="300" cy="70" r="11" fill="var(--bg)" stroke="var(--blue)" stroke-width="5"/><text x="300" y="44" text-anchor="middle">로더</text><text x="300" y="104" text-anchor="middle" fill="var(--mute)" font-weight="400">PDF·DOCX·코드·DB</text>
+<circle cx="470" cy="70" r="11" fill="var(--bg)" stroke="var(--blue)" stroke-width="5"/><text x="470" y="44" text-anchor="middle">청크 분할</text><text x="470" y="104" text-anchor="middle" fill="var(--mute)" font-weight="400">~500토큰 · 구조 단위</text>
+<circle cx="640" cy="70" r="11" fill="var(--bg)" stroke="var(--blue)" stroke-width="5"/><text x="640" y="44" text-anchor="middle">임베딩</text><text x="640" y="104" text-anchor="middle" fill="var(--mute)" font-weight="400">bge-m3 · 로컬</text>
+<circle cx="820" cy="70" r="11" fill="var(--bg)" stroke="var(--blue)" stroke-width="5"/><text x="820" y="44" text-anchor="middle">저장</text>
+<text x="832" y="132" fill="var(--blue)">쓰기</text>
+</g>
+
+<!-- SQLite slab -->
+<rect x="230" y="172" width="740" height="80" rx="10" fill="none" stroke="currentColor" stroke-width="2.5"/>
+<text x="250" y="204" font-weight="800" font-size="16">SQLite · data/rag.db</text>
+<text x="250" y="228" fill="var(--mute)">documents · chunks · chunks_fts (FTS5 trigram) · chunks_vec (sqlite-vec) · page_images · meta</text>
+
+<!-- query line -->
+<polyline points="120,270 120,350 940,350" fill="none" stroke="var(--red)" stroke-width="8" stroke-linejoin="round"/>
+<line x1="470" y1="256" x2="470" y2="336" stroke="currentColor" stroke-width="2.5" stroke-dasharray="5 5" marker-end="url(#ak)"/>
+<text x="480" y="300">읽기</text>
+<line x1="910" y1="256" x2="910" y2="330" stroke="currentColor" stroke-width="2.5" stroke-dasharray="5 5" marker-end="url(#ak)"/>
+<text x="900" y="300" text-anchor="end">페이지 이미지</text>
+<text x="160" y="330" font-weight="800" fill="var(--red)">질문 →</text>
+<g font-weight="600">
+<circle cx="300" cy="350" r="11" fill="var(--bg)" stroke="var(--red)" stroke-width="5"/><text x="300" y="382" text-anchor="middle">질문 임베딩</text>
+<circle cx="470" cy="350" r="11" fill="var(--bg)" stroke="var(--red)" stroke-width="5"/><text x="470" y="382" text-anchor="middle">BM25 + 벡터</text>
+<circle cx="620" cy="350" r="11" fill="var(--bg)" stroke="var(--red)" stroke-width="5"/><text x="620" y="382" text-anchor="middle">RRF 병합</text>
+<circle cx="760" cy="350" r="11" fill="var(--bg)" stroke="var(--red)" stroke-width="5" /><text x="760" y="382" text-anchor="middle">상위 6개</text>
+<circle cx="910" cy="350" r="13" fill="var(--red)"/><text x="910" y="382" text-anchor="middle">Claude</text>
+</g>
+<!-- return -->
+<polyline points="940,350 975,350 975,425 60,425 60,282" fill="none" stroke="var(--red)" stroke-width="3" stroke-dasharray="8 6" marker-end="url(#ar)"/>
+<text x="517" y="445" text-anchor="middle" fill="var(--red)" font-weight="600">답변 + 출처 각주 (스트리밍)</text>
+</g>
+</svg>
+</div>
+<figcaption>업로드(파란 노선)는 SQLite에 쓰고, 질문(빨간 노선)은 같은 SQLite에서 읽는다. 점선은 SQLite에서 읽는 것: 검색용 청크와, Claude에 함께 보낼 페이지 이미지. 외부 API는 Claude(답변) 하나뿐이다. 임베딩은 로컬 모델 bge-m3가 내 컴퓨터에서 한다.</figcaption>
+</figure>
+
+<div class="kpis">
+<div class="kpi" style="--c:var(--green)"><b>Recall@5 ≥ 0.8</b><span>정답 문서를 상위 5개 안에 찾아오는 비율</span></div>
+<div class="kpi" style="--c:var(--blue)"><b>정답률 ≥ 0.75</b><span>LLM 채점 기준 답변 정답성</span></div>
+<div class="kpi" style="--c:var(--red)"><b>첫 토큰 &lt; 3초</b><span>질문부터 스트리밍 시작까지</span></div>
+<div class="kpi" style="--c:var(--amber)"><b>30~50문항</b><span>골든셋 규모 (문서 유형별 고르게)</span></div>
+</div>
+</div>
+</header>
+
+<nav aria-label="섹션"><div class="scroll">
+<a href="#scope">범위</a><a href="#sample">샘플</a><a href="#stack">스택</a><a href="#ingest">인덱싱</a><a href="#query">검색·답변</a><a href="#schema">스키마</a><a href="#ui">UI</a><a href="#eval">평가</a><a href="#security">보안</a><a href="#milestones">마일스톤</a><a href="#questions">열린 질문</a>
+</div></nav>
+
+<section class="band" id="scope"><div class="wrap">
+<h2>PoC는 데모 가능한 핵심 흐름까지만 만든다</h2>
+<div class="grid2">
+<div><h3><span class="tag" style="--c:var(--green)">포함</span></h3>
+<table><tbody>
+<tr><td>채팅 UI — 스트리밍 답변 + 출처 표시</td></tr>
+<tr><td>UI에서 문서 업로드 → 자동 인덱싱</td></tr>
+<tr><td>하이브리드 검색 (키워드 + 벡터)</td></tr>
+<tr><td>평가 — 검색 정확도 + 답변 품질 수치화</td></tr>
+<tr><td>페이지 이미지를 Claude에 함께 전달 (방법 A)</td></tr>
+</tbody></table></div>
+<div><h3><span class="tag" style="--c:var(--mute)">나중에</span></h3>
+<table><tbody>
+<tr><td>로그인·권한, 멀티유저</td></tr>
+<tr><td>클라우드 배포</td></tr>
+<tr><td>문서 변경 실시간 감지, OCR</td></tr>
+<tr><td>에이전트형 다단계 검색, 후속 질문 재작성</td></tr>
+<tr><td>그림별 설명문 인덱싱(방법 B), 멀티모달 임베딩(방법 C)</td></tr>
+<tr><td>구조식 → SMILES 변환, 유사 구조 검색</td></tr>
+</tbody></table></div>
+</div>
+</div></section>
+
+<section class="band alt" id="sample"><div class="wrap">
+<h2>샘플: 같은 1장을 공개 교재와 정리 노트 두 가지로 시험한다</h2>
+<p>두 문서 모두 유기화학 1장 "구조와 결합"(절 1.1~1.12)이다. 정답셋 하나로 둘 다 평가해서 PDF 품질이 정답률에 주는 영향까지 본다. 여기서 나온 수치는 "PDF 파이프라인이 동작한다"는 증거이고, 실제 대상 문서가 정해지면 다시 잰다.</p>
+<table class="stack"><thead><tr><th>항목</th><th>메인: LibreTexts 1장</th><th>보조: 정리 노트 PDF</th></tr></thead><tbody>
+<tr><td>파일</td><td><code>LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf</code></td><td><code>유기화학_1장_구조와결합.pdf</code></td></tr>
+<tr><td>분량</td><td>87쪽 · 영어</td><td>23쪽 · 한국어 · 그림 46개</td></tr>
+<tr><td>특징</td><td>텍스트 깔끔, 절마다 학습목표·핵심용어, 그림 많음</td><td>한·영 용어 혼용, 줄바꿈 끊김(<code>원 / 리</code>)과 문장 순서 뒤섞임</td></tr>
+<tr><td>시험하는 것</td><td>한국어 질문 → 영어 문서 검색(다국어 임베딩), 그림 의존 문항</td><td>텍스트 정리 단계, 깨진 텍스트를 페이지 이미지가 보완하는지</td></tr>
+<tr><td>라이선스</td><td>CC BY-SA 4.0, 1.2절만 CC BY-NC-SA 4.0 → 전체 비상업 한정, 출처 표기</td><td>제3자 정리 노트</td></tr>
+<tr><td>사용 범위</td><td>출처 표기 후 공유 가능</td><td><b>로컬 테스트 전용</b></td></tr>
+</tbody></table>
+<p class="note">출처: "Chapter 1: Structure and Bonding", <i>Organic Chemistry I</i> (Morsch et al.), LibreTexts. 저자 Dietmar Kennepohl, Steven Farmer, Krista Cunningham, Gamini Gunawardena. <a href="https://chem.libretexts.org/Bookshelves/Organic_Chemistry/Organic_Chemistry_I_(Morsch_et_al.)/01%3A_Structure_and_Bonding">원문 보기</a>. LibreTexts 이용약관에는 AI 사용 제한 조항이 없다. OpenStax <i>Organic Chemistry</i>는 AI 입력에 사전 서면 허가가 필요해 쓰지 않는다.</p>
+</div></section>
+
+<section class="band" id="stack"><div class="wrap">
+<h2>Python 프로세스 하나, SQLite 파일 하나, 외부 API는 Claude 하나</h2>
+<table class="stack">
+<thead><tr><th>영역</th><th>선택</th><th>이유</th></tr></thead>
+<tbody id="stackRows"></tbody>
+</table>
+<p class="note">임베딩 모델을 바꾸면 벡터 차원이 바뀌어 <b>전체 재인덱싱</b>이 필요하다. 모델명·차원을 <code>meta</code> 테이블에 기록하고, 불일치하면 경고한다.</p>
+<h3>디렉터리 구조</h3>
+<div class="code"><button type="button" data-copy="tree">복사</button><pre id="tree">rag-poc/
+├── pyproject.toml
+├── .env.example            # ANTHROPIC_API_KEY
+├── config.yaml             # 모델명, 청크 크기, top_k, image_mode·query_translate
+├── data/                   # rag.db, uploads/ (git 제외)
+├── src/rag/
+│   ├── config.py
+│   ├── db.py               # 스키마 생성, sqlite-vec 로드
+│   ├── loaders/            # pdf.py, docx.py, code.py, database.py
+│   ├── chunking.py
+│   ├── embed.py            # bge-m3 로컬 임베딩 (FakeEmbedder 포함)
+│   ├── ingest.py           # 파이프라인 + 해시 기반 중복 스킵
+│   ├── retrieve.py         # BM25, 벡터, RRF, 질문 영어 변환
+│   ├── generate.py         # 프롬프트 조립, Claude 스트리밍, 인용 파싱
+│   └── cli.py              # ingest / ask / eval 명령
+├── src/rag/api.py          # FastAPI: /api/ask(SSE), 문서·페이지·검색 API
+├── web/                    # Vue 3 + Vite + TS (빌드 결과를 FastAPI가 서빙)
+├── eval/
+│   ├── golden.jsonl
+│   ├── run_eval.py
+│   └── reports/
+└── tests/</pre></div>
+</div></section>
+
+<section class="band alt" id="ingest"><div class="wrap">
+<h2>인덱싱: 네 종류의 소스가 한 파이프라인으로 합류한다</h2>
+<figure>
+<div class="dia">
+<svg viewBox="0 0 1000 320" role="img" aria-label="인덱싱 흐름: PDF, DOCX, 코드, DB 네 로더가 해시 중복 확인으로 합류한 뒤 텍스트 정리, 청크 분할, bge-m3 로컬 임베딩, 트랜잭션 저장을 거친다. 텍스트 정리 단계에서 페이지 PNG를 따로 저장한다. 중복이면 건너뛰고, 저장 실패 시 문서 단위로 롤백한다.">
+<defs><marker id="ib" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--blue)"/></marker>
+<marker id="ik" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g font-family="Figtree,sans-serif" fill="currentColor" font-size="13">
+<g id="srcs"></g>
+<path d="M190 45 C 260 45, 250 150, 300 150 M190 115 C 250 115, 260 150, 300 150 M190 185 C 250 185, 260 150, 300 150 M190 255 C 260 255, 250 150, 300 150" fill="none" stroke="var(--blue)" stroke-width="5"/>
+<line x1="300" y1="150" x2="930" y2="150" stroke="var(--blue)" stroke-width="8"/>
+<line x1="930" y1="150" x2="972" y2="150" stroke="var(--blue)" stroke-width="8" marker-end="url(#ib)"/>
+<g font-weight="600">
+<circle cx="330" cy="150" r="12" fill="var(--bg)" stroke="var(--blue)" stroke-width="5"/><text x="330" y="122" text-anchor="middle">sha256 확인</text><text x="330" y="182" text-anchor="middle" fill="var(--mute)" font-weight="400">이미 있으면</text>
+<circle cx="480" cy="150" r="12" fill="var(--blue)"/><text x="480" y="122" text-anchor="middle">텍스트 정리</text><text x="480" y="182" text-anchor="middle" fill="var(--mute)" font-weight="400">줄바꿈 · 머리말</text>
+<circle cx="620" cy="150" r="12" fill="var(--bg)" stroke="var(--blue)" stroke-width="5"/><text x="620" y="122" text-anchor="middle">청크 분할</text><text x="620" y="182" text-anchor="middle" fill="var(--mute)" font-weight="400">절 경계 · ~500토큰</text>
+<circle cx="760" cy="150" r="12" fill="var(--bg)" stroke="var(--blue)" stroke-width="5"/><text x="760" y="122" text-anchor="middle">bge-m3 임베딩</text><text x="760" y="182" text-anchor="middle" fill="var(--mute)" font-weight="400">로컬 · 1024차원</text>
+<circle cx="900" cy="150" r="12" fill="var(--bg)" stroke="var(--blue)" stroke-width="5"/><text x="900" y="122" text-anchor="middle">트랜잭션 저장</text><text x="900" y="182" text-anchor="middle" fill="var(--mute)" font-weight="400">chunks + fts + vec</text>
+</g>
+<path d="M330 196 L330 250 L400 250" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#ik)"/>
+<text x="408" y="254">건너뜀</text>
+<path d="M480 196 L480 290 L560 290" fill="none" stroke="var(--blue)" stroke-width="4" marker-end="url(#ib)"/>
+<text x="568" y="295" font-weight="600" fill="var(--blue)">페이지 PNG 150dpi → page_images</text>
+<path d="M900 196 L900 250 L820 250" fill="none" stroke="var(--red)" stroke-width="2" stroke-dasharray="5 4"/>
+<text x="812" y="254" text-anchor="end" fill="var(--red)">실패 시 문서 단위 롤백</text>
+</g>
+</svg>
+</div>
+<figcaption>텍스트 정리는 한글 음절 사이 줄바꿈 제거, 반복 머리말·꼬리말 제거, 좌표 기준 문장 순서 복원을 하고, 정리 전후 텍스트를 <code>data/debug/</code>에 남긴다. 스캔 PDF(텍스트 없음)는 경고만 남기고 건너뛴다. 각 청크에는 출처 위치(locator)가 붙어 답변 각주로 이어진다.</figcaption>
+</figure>
+<table class="stack" style="margin-top:22px">
+<thead><tr><th>소스</th><th>로더 동작</th><th>청크 전략</th><th>출처 위치</th></tr></thead>
+<tbody id="srcRows"></tbody>
+</table>
+</div></section>
+
+<section class="band" id="query"><div class="wrap">
+<h2>검색·답변: 두 검색을 합치고, Claude가 인용을 달아 스트리밍한다</h2>
+<figure>
+<div class="dia">
+<svg viewBox="0 0 1000 624" role="img" aria-label="질문 처리 순서: 사용자 질문이 Vue 화면에서 FastAPI로 가고, 검색기는 로컬 bge-m3로 질문을 임베딩한 뒤 SQLite에서 BM25와 벡터 검색을 하고, RRF로 합친 상위 6개 청크를 문서 블록으로 Claude에 보낸다. auto 모드는 청크마다 그림 1장씩 최대 3장을 함께 보내고, tool 모드는 Claude가 view_page 도구로 필요한 쪽을 요청하면 그 그림을 돌려준다. Claude는 인용이 달린 답변을 화면으로 스트리밍한다.">
+<defs><marker id="sq" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+<marker id="sr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--red)"/></marker></defs>
+<g font-family="Figtree,sans-serif" fill="currentColor" font-size="13" id="seq"></g>
+</svg>
+</div>
+<figcaption>번호는 호출 순서. 빨간 화살표가 사용자에게 보이는 결과다. 이미지 모드는 off · auto(⑤) · tool(⑦⑧) 중 하나다. tool 모드에서는 ⑤를 건너뛰고, Claude가 본문을 읽은 뒤 필요한 쪽만 요청한다(질문당 최대 3쪽). 질문 영어 변환(선택)은 ① 앞에서 Claude Haiku가 한다.</figcaption>
+</figure>
+
+<div class="grid2" style="margin-top:20px">
+<div>
+<h3>검색 파라미터 (<code>config.yaml</code>)</h3>
+<table><thead><tr><th>키</th><th>기본값</th><th>의미</th></tr></thead><tbody>
+<tr><td><code>bm25_k</code></td><td>20</td><td>FTS5 키워드 후보 수</td></tr>
+<tr><td><code>vec_k</code></td><td>20</td><td>벡터 KNN 후보 수</td></tr>
+<tr><td><code>rrf_k</code></td><td>60</td><td>RRF: Σ 1/(60 + 순위)</td></tr>
+<tr><td><code>final_k</code></td><td>6</td><td>Claude에 넘기는 청크 수</td></tr>
+<tr><td><code>query_translate</code></td><td>off</td><td>Haiku가 질문에 영어 키워드 추가 (BM25 보강)</td></tr>
+<tr><td><code>image_mode</code></td><td>auto</td><td>off · auto(청크마다 그림 1장) · tool(Claude가 view_page로 요청)</td></tr>
+<tr><td><code>image_pages</code></td><td>3</td><td>질문당 최대 페이지 수 (auto·tool 공통)</td></tr>
+<tr><td><code>verify</code></td><td>on</td><td>답변이 끝난 뒤 Sonnet 5.5(effort low)가 주장마다 근거를 확인해 표시</td></tr>
+</tbody></table>
+<p style="margin-top:12px">한국어는 FTS5 기본 토크나이저로 잘 안 쪼개져 <code>trigram</code>을 쓴다. 3글자 미만 검색어는 벡터 검색이 받친다. 임베딩 모델 <code>bge-m3</code>는 다국어라 한국어 질문으로 영어 문서를 찾는다. 같은 문서의 인접 청크는 토큰 예산 안에서 합쳐 문맥을 보강한다.</p>
+</div>
+<div>
+<h3>Claude 호출 설정</h3>
+<table><tbody>
+<tr><td>모델</td><td><code>claude-opus-5-5</code> (비용 절감 시 <code>claude-sonnet-5-5</code>)</td></tr>
+<tr><td>호출</td><td><code>messages.stream()</code> + <code>get_final_message()</code></td></tr>
+<tr><td>사고</td><td><code>thinking: adaptive</code>, <code>effort: medium</code> (명시)</td></tr>
+<tr><td>max_tokens</td><td>16000</td></tr>
+<tr><td>인용</td><td>청크마다 <code>document</code> 블록 + <code>citations.enabled</code></td></tr>
+<tr><td>이미지</td><td>상위 페이지 PNG를 <code>image</code> 블록으로. 페이지당 약 1~2천 입력 토큰 증가, usage로 실측</td></tr>
+<tr><td>캐싱</td><td>고정 시스템 프롬프트에 <code>cache_control</code></td></tr>
+<tr><td>거절 대비</td><td><code>fallbacks: "default"</code> + beta <code>server-side-fallback-2026-07-01</code></td></tr>
+</tbody></table>
+<p class="note">시스템 프롬프트 핵심: 제공된 문서에 근거해서만 답한다. 근거가 없으면 모른다고 말한다. 그림을 근거로 쓸 땐 페이지 번호를 밝힌다. 한국어로 답한다. 인용은 구조화 출력과 함께 쓸 수 없어 답변은 자유 텍스트로 받는다.</p>
+</div>
+</div>
+</div></section>
+
+<section class="band alt" id="schema"><div class="wrap">
+<h2>데이터 모델: 테이블 넷, 가상 테이블 둘</h2>
+<p>FTS5 테이블은 트리거로 <code>chunks</code>와 동기화한다. <code>locator</code> JSON이 답변 각주의 원천이다.</p>
+<div class="code"><button type="button" data-copy="sql">복사</button><pre id="sql">CREATE TABLE documents (
+  id INTEGER PRIMARY KEY,
+  source_path TEXT NOT NULL,
+  source_type TEXT NOT NULL CHECK (source_type IN ('pdf','docx','code','db')),
+  title TEXT,
+  sha256 TEXT NOT NULL UNIQUE,        -- 같은 파일 재업로드 시 스킵
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE chunks (
+  id INTEGER PRIMARY KEY,
+  document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  ord INTEGER NOT NULL,               -- 문서 내 순서
+  text TEXT NOT NULL,
+  locator TEXT NOT NULL,              -- {"page":3} | {"heading":"2.1 설치"} | {"file":"a.py","lines":[10,42],"symbol":"Foo.bar"} | {"table":"orders"}
+  token_count INTEGER
+);
+
+CREATE VIRTUAL TABLE chunks_fts USING fts5(
+  text, content='chunks', content_rowid='id', tokenize='trigram'
+);
+
+CREATE VIRTUAL TABLE chunks_vec USING vec0(
+  chunk_id INTEGER PRIMARY KEY,
+  embedding FLOAT[1024]               -- bge-m3 차원
+);
+
+CREATE TABLE page_images (           -- 방법 A
+  document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  page INTEGER NOT NULL,
+  path TEXT NOT NULL,                 -- data/pages/&lt;doc_id&gt;/&lt;page&gt;.png
+  has_figures INTEGER NOT NULL,       -- 페이지에 이미지 객체가 있으면 1
+  PRIMARY KEY (document_id, page)
+);
+
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);  -- embed_model, embed_dim, schema_version</pre></div>
+</div></section>
+
+<section class="band" id="ui"><div class="wrap">
+<h2>UI: Vue 화면 + FastAPI, 명령 하나로 데모</h2>
+<p>수업 제출용이라 Streamlit 대신 Vue 3로 만든다. FastAPI가 Python 핵심 코드를 API로 열고, 빌드한 Vue 화면도 같이 서빙한다. <code>uv run rag serve</code> 하나로 http://localhost:8000 에서 시연한다. Claude 키는 서버에서만 쓰고 브라우저로 가지 않는다.</p>
+<div class="grid2">
+<div><h3>왼쪽: 문서와 설정</h3><p>문서 목록(쪽수·청크 수·인덱싱 상태), PDF 드래그 앤 드롭 업로드, 이미지 모드(off · auto · tool), 질문 영어 변환, 상위 k.</p></div>
+<div><h3>가운데: 채팅</h3><p>답변이 글자 단위로 흐른다. 문장 끝 <code>[1]</code> 각주를 누르면 오른쪽에 그 출처가 열린다. 예시 질문 버튼으로 시연을 바로 시작한다.</p></div>
+<div><h3>오른쪽: 출처 패널</h3><p>파일·쪽·절, 인용 원문, 해당 페이지 그림(클릭하면 확대). tool 모드에서는 "Claude가 p73을 열어봄"처럼 요청한 쪽을 보여준다.</p></div>
+<div><h3>답변 검증</h3><p>답변이 끝나면 "검증 중…" 뒤에 "✓ 근거 확인됨" 또는 "⚠ 확인 필요 n건"이 붙는다. 누르면 걸린 주장과 이유, 출처를 보여 준다. 답변 자체는 고치지 않는다.</p></div>
+<div><h3>디버그 탭</h3><p>검색 청크와 BM25·벡터·RRF 순위, 토큰 사용량, 캐시 적중, 보낸 그림 수, 첫 글자까지 시간.</p></div>
+</div>
+<table class="stack" style="margin-top:16px"><thead><tr><th>API</th><th>하는 일</th></tr></thead><tbody>
+<tr><td><code>POST /api/ask</code></td><td>SSE 스트림: <code>hits</code> → <code>page_view</code> → <code>text</code> → <code>citations</code> → <code>usage</code> → <code>done</code></td></tr>
+<tr><td><code>GET /api/search?q=</code></td><td>검색만 (Claude 호출 없음)</td></tr>
+<tr><td><code>GET · POST · DELETE /api/documents</code></td><td>문서 목록, PDF 업로드 후 인덱싱, 삭제</td></tr>
+<tr><td><code>GET /api/pages/{doc}/{page}</code></td><td>페이지 PNG</td></tr>
+</tbody></table>
+</div></section>
+
+<section class="band alt" id="eval"><div class="wrap">
+<h2>평가: 설정을 바꿔 다시 돌리고, 리포트끼리 비교한다</h2>
+<figure>
+<div class="dia">
+<svg viewBox="0 0 1000 250" role="img" aria-label="평가 흐름: 골든셋을 run_eval이 읽어 검색 지표는 LLM 없이 계산하고, 답변은 Haiku가 채점해 날짜별 리포트로 모은다. 리포트를 보고 설정을 바꿔 다시 실행하는 루프를 돈다.">
+<defs><marker id="ea" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g font-family="Figtree,sans-serif" fill="currentColor" font-size="13">
+<polyline points="60,110 900,110" fill="none" stroke="var(--amber)" stroke-width="8"/>
+<path d="M460 110 C 500 110, 500 60, 540 60 L700 60 C 740 60, 740 110, 780 110" fill="none" stroke="var(--amber)" stroke-width="5"/>
+<path d="M460 110 C 500 110, 500 160, 540 160 L700 160 C 740 160, 740 110, 780 110" fill="none" stroke="var(--amber)" stroke-width="5"/>
+<g font-weight="600">
+<circle cx="80" cy="110" r="12" fill="var(--bg)" stroke="var(--amber)" stroke-width="5"/><text x="80" y="84" text-anchor="middle">golden.jsonl</text><text x="80" y="140" text-anchor="middle" fill="var(--mute)" font-weight="400">30~50문항</text>
+<circle cx="260" cy="110" r="12" fill="var(--bg)" stroke="var(--amber)" stroke-width="5"/><text x="260" y="84" text-anchor="middle">run_eval</text><text x="260" y="140" text-anchor="middle" fill="var(--mute)" font-weight="400">검색 + 답변 실행</text>
+<circle cx="620" cy="60" r="11" fill="var(--bg)" stroke="var(--amber)" stroke-width="5"/><text x="620" y="36" text-anchor="middle">검색 지표</text><text x="620" y="88" text-anchor="middle" fill="var(--mute)" font-weight="400">Recall@k · MRR (무료)</text>
+<circle cx="620" cy="160" r="11" fill="var(--bg)" stroke="var(--amber)" stroke-width="5"/><text x="620" y="190" text-anchor="middle">Haiku 채점</text><text x="620" y="208" text-anchor="middle" fill="var(--mute)" font-weight="400">정답성 · 근거성 · 무응답</text>
+<circle cx="880" cy="110" r="14" fill="var(--amber)"/><text x="880" y="84" text-anchor="middle">리포트 .md</text><text x="880" y="140" text-anchor="middle" fill="var(--mute)" font-weight="400">지표 + 실패 문항</text>
+</g>
+<path d="M880 150 L880 232 L260 232 L260 152" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#ea)"/>
+<text x="570" y="226" text-anchor="middle">청크 크기 · k · 이미지 바꿔 재실행</text>
+</g>
+</svg>
+</div>
+<figcaption><code>uv run rag eval --config config.yaml</code> → <code>eval/reports/&lt;날짜&gt;.md</code>. 설정별 리포트 비교가 PoC의 핵심 산출물이다.</figcaption>
+</figure>
+
+<div class="grid2" style="margin-top:20px">
+<div>
+<h3>지표</h3>
+<table class="stack"><thead><tr><th>단계</th><th>지표</th><th>방법</th></tr></thead><tbody>
+<tr><td>검색</td><td>Recall@k, MRR</td><td>기대 출처와 결과 locator 매칭, LLM 불필요</td></tr>
+<tr><td>답변</td><td>정답성 (0/1)</td><td><code>claude-haiku-5-5</code>가 기대 답 대비 채점 (JSON)</td></tr>
+<tr><td>답변</td><td>근거성</td><td>답변 주장이 인용 청크에 있는지</td></tr>
+<tr><td>답변</td><td>그림 의존 정답률</td><td><code>needs_image</code> 문항 10개, 이미지 on/off 비교</td></tr>
+<tr><td>답변</td><td>무응답 정확도</td><td>문서에 없는 질문 5개에 "모름" 답했는지</td></tr>
+<tr><td>운영</td><td>지연, 토큰·비용</td><td>usage 기록</td></tr>
+</tbody></table>
+</div>
+<div>
+<h3>골든셋 한 줄 형식</h3>
+<div class="code"><button type="button" data-copy="golden">복사</button><pre id="golden">{"id": "t16", "type": "text", "needs_image": false, "question": "메테인의 C–H 결합 길이, 결합 세기, H–C–H 결합각은?", "expected_answer": "109 pm, 429 kJ/mol, 109.5°.", "expected_sources": [{"doc": "lt", "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf", "page": 48, "section": "1.6"}]}
+{"id": "i04", "type": "image", "needs_image": true, "question": "1.11절 예제의 O₂ 분자 오비탈 다이어그램에서 π*2p 오비탈에 있는 홀전자는 몇 개인가?", "expected_answer": "2개(π*2p 두 오비탈에 하나씩).", "expected_sources": [{"doc": "lt", "file": "LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf", "page": 73, "section": "1.11"}]}</pre></div>
+<p style="margin-top:12px">실제 정답셋의 두 줄이다. 전체 40문항은 아래 표에 있다.</p>
+</div>
+</div>
+
+<h3>핵심 실험: 페이지 이미지를 보내면 얼마나 나아지나</h3>
+<p>같은 골든셋을 <code>image_mode</code> off · auto · tool로 세 번 돌려 리포트에 나란히 놓는다. 이 결과가 "그림을 보낼 가치가 있나, 보낸다면 어떻게 고를까"에 대한 PoC의 결론이 된다.</p>
+<table class="stack"><thead><tr><th>문항 유형</th><th>off</th><th>auto (규칙)</th><th>tool (Claude가 요청)</th><th>보는 것</th></tr></thead><tbody>
+<tr><td>텍스트로 답 가능</td><td>정답률</td><td>정답률</td><td>정답률</td><td>그림이 방해하지 않는지</td></tr>
+<tr><td>그림 의존 (10개)</td><td>정답률</td><td>정답률</td><td>정답률</td><td>그림 효과, 고르는 방식의 차이</td></tr>
+<tr><td>문서에 없음 (5개)</td><td>무응답 정확도</td><td>무응답 정확도</td><td>무응답 정확도</td><td>그림 보고 지어내지 않는지</td></tr>
+<tr><td>문항당 비용·지연</td><td>토큰 · 초</td><td>토큰 · 초</td><td>토큰 · 초 · 요청한 쪽 수</td><td>추가 비용과 속도</td></tr>
+</tbody></table>
+
+<h3 id="golden-set">정답셋 초안: 40문항, 검수 전</h3>
+<p>메인 문서(LibreTexts 1장) 본문과 페이지 그림을 보고 작성했다. 질문은 한국어, 문서는 영어다. 파일: <code>eval/golden.jsonl</code>, 설명: <code>eval/README.md</code>.</p>
+<div class="mix" aria-label="문항 유형 구성">
+<span style="flex:25;--c:var(--blue)">텍스트 25</span><span style="flex:10;--c:var(--red)">그림 10</span><span style="flex:5;--c:var(--mute)">문서에 없음 5</span>
+</div>
+<div class="filters" role="group" aria-label="유형 필터">
+<button type="button" data-f="all" aria-pressed="true">전체 40</button><button type="button" data-f="text" aria-pressed="false">텍스트 25</button><button type="button" data-f="image" aria-pressed="false">그림 10</button><button type="button" data-f="unanswerable" aria-pressed="false">문서에 없음 5</button>
+</div>
+<table class="stack gs"><thead><tr><th>ID</th><th>질문</th><th>기대 답</th><th>근거</th></tr></thead><tbody id="gsRows"></tbody></table>
+<h3>정답셋을 만들며 발견한 것</h3>
+<table class="stack"><thead><tr><th>발견</th><th>영향</th></tr></thead><tbody>
+<tr><td>메인 PDF 본문에 절 제목이 없다 (82쪽부터의 장 요약에만 있음)</td><td>절 인식에 절↔쪽 대응표(<code>section_maps</code>)를 쓰도록 1단계에 반영됨</td></tr>
+<tr><td>LibreTexts PDF에서 일부 그림이 빠져 있다 (57쪽 연습문제 분자, 81쪽 카페인)</td><td>그 그림이 필요한 문항은 제외</td></tr>
+<tr><td>연습문제 답이 그림으로만 있는 경우가 많다</td><td>이미지 on/off 비교에 쓰기 좋다 (i01–i03, i08)</td></tr>
+<tr><td>원문 수치 불일치: 메테인싸이올 결합각 본문 96.6°, 그림 96.5°</td><td>문항에 쓰지 않음</td></tr>
+</tbody></table>
+<details class="map"><summary>메인 PDF 절 ↔ 쪽 번호</summary>
+<div id="secMap" class="secmap"></div>
+<p>1쪽은 빈 페이지, 82~87쪽은 장 요약(개념·용어, 연습문제, 암기 과제)이다.</p>
+</details>
+</div></section>
+
+<section class="band" id="security"><div class="wrap">
+<h2>보안: 문서 내용이 외부 API로 나간다는 점을 먼저 확인한다</h2>
+<table><tbody>
+<tr><td><b>키 관리</b></td><td>키는 <code>.env</code>(git 제외). Claude는 <code>ant auth login</code> 또는 <code>ANTHROPIC_API_KEY</code>. 다른 키는 없다.</td></tr>
+<tr><td><b>외부 전송</b></td><td>검색된 청크와 페이지 이미지가 Claude로 전송된다. 임베딩은 로컬이라 인덱싱 중에는 외부 전송이 없다.</td></tr>
+<tr><td><b>샘플 라이선스</b></td><td>LibreTexts 1장은 출처 표기 + 비상업 한정(<code>samples/libretexts-ch1/ATTRIBUTION.md</code>). 정리 노트 PDF는 로컬 테스트 전용.</td></tr>
+<tr><td><b>DB 접근</b></td><td>DB 로더는 읽기 전용 계정을 쓴다.</td></tr>
+</tbody></table>
+</div></section>
+
+<section class="band alt" id="milestones"><div class="wrap">
+<h2>마일스톤: 여섯 정거장, 각각 눈으로 확인되는 완료 기준</h2>
+<div class="steps" id="steps"></div>
+</div></section>
+
+<section class="band" id="questions"><div class="wrap">
+<h2>열린 질문: 구현 전에 답이 필요하다</h2>
+<ol class="q">
+<li>실제 대상 문서는 무엇이고 규모는? (수천 페이지 이하면 이 설계 그대로 충분)</li>
+<li>1장으로 검증한 뒤 LibreTexts 2장 이후를 추가할 것인가? (장마다 라이선스 확인 필요)</li>
+<li>코드 저장소 언어와 DB 종류(PostgreSQL / MySQL / SQLite)?</li>
+<li>문서를 Claude API로 보내도 되는 데이터인가?</li>
+<li>정답셋 초안 40문항을 누가 검수할 것인가? (특히 그림 문항 10개)</li>
+</ol>
+</div></section>
+
+<footer class="band"><div class="wrap">원본: <code>rag-poc/docs/SPEC.md</code> · 설계 v0.5 · 2026-12-12</div></footer>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const stack=[
+['런타임·패키지','Python 3.12, uv','빠른 설치, lockfile'],
+['저장소','SQLite + FTS5 + sqlite-vec','파일 하나로 끝, 서버 불필요'],
+['생성 LLM','Claude claude-opus-5-5 (anthropic SDK)','기본 모델, 설정으로 sonnet-5-5 전환'],
+['임베딩','로컬 BAAI/bge-m3 (1024차원)','키 불필요·무료, 다국어, 문서가 외부로 안 나감'],
+['질문 영어 변환 (선택)','claude-haiku-5-5','한국어 질문에 영어 키워드 추가'],
+['PDF','pymupdf','페이지 번호 보존, 페이지 → PNG 렌더링'],
+['Word','python-docx','Heading 계층 추출'],
+['코드','tree-sitter (정규식 폴백)','함수·클래스 단위 청크'],
+['DB 데이터','sqlalchemy 리플렉션','스키마 + 샘플 행을 텍스트화'],
+['API 서버','FastAPI + uvicorn (SSE 스트리밍)','Python 핵심 코드를 그대로 호출'],
+['UI','Vue 3 + Vite + TypeScript','수업 제출용 화면, 빌드 결과를 FastAPI가 서빙'],
+['답변 검증','claude-sonnet-5-5 (effort low, 구조화 출력)','근거 있음 · 근거 없음 · 출처끼리 다름 · 일반 지식과 다름 판정'],
+['평가','자체 스크립트 + claude-haiku-5-5 채점','의존성 최소']];
+document.getElementById('stackRows').innerHTML=stack.map(r=>`<tr><td><b>${esc(r[0])}</b></td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join('');
+
+const srcs=[
+['PDF','텍스트 추출 + 텍스트 정리 + 페이지 PNG 저장','절 제목(1.1, 1.2…) 경계 우선, ~500토큰, 오버랩 15%','페이지 · 절'],
+['DOCX','Heading 계층 추적','섹션 경계 우선, 초과 시 문단 분할, 앞에 [제목 경로]','헤딩 경로'],
+['코드','확장자로 언어 판별','함수·클래스 단위, 크면 라인 분할, 앞에 파일경로+심볼','파일·라인·심볼'],
+['DB','연결 문자열로 리플렉션','테이블당 스키마 1청크 + 샘플 N행 청크','테이블']];
+document.getElementById('srcRows').innerHTML=srcs.map(r=>`<tr><td><b>${esc(r[0])}</b></td><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td>${esc(r[3])}</td></tr>`).join('');
+document.getElementById('srcs').innerHTML=srcs.map((r,i)=>{const y=45+i*70;return `<rect x="30" y="${y-22}" width="160" height="44" rx="22" fill="var(--panel)" stroke="var(--blue)" stroke-width="2.5"/><text x="110" y="${y+5}" text-anchor="middle" font-weight="800">${esc(r[0])}</text>`}).join('');
+
+const lanes=['사용자','Vue 화면','FastAPI · 검색기','bge-m3 (로컬)','SQLite','Claude'];
+const X=i=>90+i*164;
+let s=lanes.map((n,i)=>`<rect x="${X(i)-62}" y="10" width="124" height="36" rx="8" fill="var(--bg)" stroke="currentColor" stroke-width="2"/><text x="${X(i)}" y="33" text-anchor="middle" font-weight="800">${n}</text><line x1="${X(i)}" y1="46" x2="${X(i)}" y2="614" stroke="var(--line)" stroke-width="2"/>`).join('');
+const msgs=[
+[0,1,'질문 입력'],
+[1,2,'POST /api/ask (SSE)'],
+[2,3,'① 질문 임베딩 (query)'],
+[2,4,'② BM25 top20 + 벡터 top20'],
+[2,2,'③ RRF 병합 → top20'],
+[2,2,'④ 상위 6개 선택'],
+[2,4,'⑤ auto: 청크마다 그림 1장, 최대 3장'],
+[2,5,'⑥ 문서 블록 (+ 그림), 인용 on, 스트림'],
+[5,2,'⑦ tool: view_page(p73) 요청'],
+[2,4,'p73 PNG 읽기'],
+[2,5,'⑧ tool_result: 페이지 그림'],
+[5,2,'텍스트 델타 + citations',1],
+[2,1,'SSE: hits · page_view · text · citations',1],
+[1,0,'답변 + 출처 각주 + 페이지 그림',1]];
+s+=msgs.map((m,i)=>{const y=80+i*38,a=X(m[0]),b=X(m[1]),c=m[3]?'var(--red)':'currentColor',mk=m[3]?'sr':'sq';
+if(a===b)return `<path d="M${a} ${y-6} h40 v18 h-36" fill="none" stroke="${c}" stroke-width="2" marker-end="url(#${mk})"/><text x="${a+48}" y="${y+7}">${m[2]}</text>`;
+const d=b>a?-8:8,mid=(a+b)/2;return `<line x1="${a}" y1="${y}" x2="${b+d}" y2="${y}" stroke="${c}" stroke-width="${m[3]?3:2}" marker-end="url(#${mk})"/><text x="${mid}" y="${y-7}" text-anchor="middle" ${m[3]?'fill="var(--red)" font-weight="600"':''}>${m[2]}</text>`}).join('');
+document.getElementById('seq').innerHTML=s;
+
+const steps=[
+['M1','골격 · 스키마 · PDF 로더 + 텍스트 정리 + 페이지 PNG · 인덱싱 CLI','샘플 PDF 인덱싱, 정리 전후 텍스트 비교'],
+['M2','하이브리드 검색 + CLI 질의응답 (스트리밍, 인용)','rag ask "..."에 출처 포함 답변'],
+['M3','페이지 이미지 전달 (auto 규칙 개선 + tool 모드)','그림 문항 i01 · i04를 auto 또는 tool에서 정답'],
+['M4','FastAPI(SSE) + Vue 3 화면 (채팅 · 업로드 · 출처 · 페이지 그림 · 디버그)','rag serve 하나로 브라우저 데모'],
+['M5','평가 스크립트 + 골든셋 + 이미지 off · auto · tool 비교','기준선 수치 + 이미지 효과 · 비용 · 속도 수치'],
+['M6','DOCX · 코드/DB 로더, 로컬 리랭커 · 그림 설명문(방법 B) 검토, 튜닝','설정 비교 리포트 2개 이상']];
+document.getElementById('steps').innerHTML=steps.map(r=>`<div class="step"><div class="dot">${r[0]}</div><b>${esc(r[1])}</b><span>완료 기준: ${esc(r[2])}</span></div>`).join('');
+
+
+const GS=[["t01", "text", "유기 화합물이 생물의 '생명력' 없이도 실험실에서 만들어질 수 있음을 처음 보여 준 실험은? 무엇을 가열해 무엇을 만들었나?", "Wöhler 합성(1828): 시안산 암모늄을 가열해 요소를 합성했다.", 3, "1.0"], ["t02", "text", "자연계 탄소 시료에서 탄소-13의 비율과 중성자 수는?", "약 1.11%이며 중성자 7개(양성자 6개)를 가진다.", 9, "1.1"], ["t03", "text", "질량수(A)는 어떻게 정의되나?", "원자핵 속 양성자 수(Z)와 중성자 수(N)의 합, A = Z + N.", 7, "1.1"], ["t04", "text", "양성자 35개, 중성자 44개와 46개를 가진 두 동위원소의 기호는?", "브로민의 동위원소 ⁷⁹Br과 ⁸¹Br.", 11, "1.1"], ["t05", "text", "수소 원자 바닥상태에서 전자가 발견될 확률이 가장 높은 반지름은?", "52.9 pm(0.529 Å)으로, 보어 모형의 n=1 궤도 반지름과 같다.", 13, "1.2"], ["t06", "text", "p 오비탈 하나에는 마디면(nodal plane)이 몇 개 있고, 2pz 오비탈의 마디면은 어디인가?", "p 오비탈마다 마디면은 1개이며, 2pz의 마디면은 xy 평면이다.", 15, "1.2"], ["t07", "text", "4s와 3d 오비탈 중 먼저 채워지는 것은? 이유는?", "4s가 먼저 채워진다. 차폐와 침투 효과 때문이다.", 20, "1.3"], ["t08", "text", "파울리 배타 원리에 따르면 오비탈 하나에 전자는 최대 몇 개 들어가고, d 부껍질은 최대 몇 개를 담을 수 있나?", "오비탈 하나에 반대 스핀 전자 최대 2개. d 부껍질은 오비탈 5개로 최대 10개.", 18, "1.3"], ["t09", "text", "인(P, Z=15)의 전자 배치와 원자가 전자 배치는?", "[Ne]3s²3p³이며 원자가 전자 배치는 3s²3p³.", 23, "1.3"], ["t10", "text", "훈트 규칙에 따라 질소(Z=7)의 2p 전자 3개는 어떻게 배치되나?", "2p 오비탈 세 개에 하나씩 같은 스핀으로 들어가 홀전자 3개가 된다(1s²2s²2p³).", 19, "1.3"], ["t11", "text", "물과 암모니아의 실제 결합각은?", "H₂O 104.5°, NH₃ 107.3°로 정사면체(109.5°)에 가깝지만 조금 작다.", 33, "1.4"], ["t12", "text", "VSEPR에서 결합 전자쌍(BP)과 비공유 전자쌍(LP) 사이 반발의 크기 순서는?", "BP–BP < LP–BP < LP–LP.", 36, "1.4"], ["t13", "text", "폼알데하이드(CH₂O)의 H–C–H 결합각이 120°보다 작은 이유와 실제 값은?", "C=O 이중결합이 단일결합보다 공간을 더 차지해 단일결합을 밀어내기 때문이며, 약 116.5°다.", 37, "1.4"], ["t14", "text", "H₂ 분자의 결합 길이와 결합 세기는?", "결합 길이 74 pm, 결합 세기 약 435 kJ/mol(표에는 436 kJ/mol).", 42, "1.5"], ["t15", "text", "s 오비탈 하나와 p 오비탈 세 개가 섞여 동등한 혼성 오비탈 네 개를 만든다는 것을 처음 보인 사람과 연도는?", "라이너스 폴링, 1931년.", 46, "1.6"], ["t16", "text", "메테인의 C–H 결합 길이, 결합 세기, H–C–H 결합각은?", "109 pm, 429 kJ/mol, 109.5°.", 48, "1.6"], ["t17", "text", "에테인의 C–C 결합 길이와 결합 세기, 그리고 C–C 결합이 회전할 수 있는 이유는?", "154 pm, 377 kJ/mol. 끝과 끝이 겹친 σ 결합이라 자유롭게 회전할 수 있다.", 50, "1.7"], ["t18", "text", "에틸렌에는 σ 결합과 π 결합이 각각 몇 개 있나? C=C 결합 길이와 세기는?", "σ 5개, π 1개. C=C는 133.9 pm, 728 kJ/mol.", 56, "1.8"], ["t19", "text", "에틸렌의 π 결합 주위로 회전이 일어나지 않는 이유는?", "π 결합은 2pz 오비탈의 옆면 겹침이라 회전하면 겹침이 깨져 결합이 끊어지기 때문이다. 그래서 여섯 원자가 한 평면에 고정된다.", 57, "1.8"], ["t20", "text", "sp, sp², sp³ 혼성 오비탈의 s 성질 비율은 각각 얼마인가?", "sp 50%, sp² 33%, sp³ 25%.", 63, "1.9"], ["t21", "text", "아세틸렌의 C≡C 결합 길이와 결합 세기는?", "120 pm, 965 kJ/mol로 탄소-탄소 결합 중 가장 짧고 강하다.", 62, "1.9"], ["t22", "text", "아세토나이트릴에는 σ 결합과 π 결합이 각각 몇 개 있나?", "σ 5개, π 2개.", 65, "1.9"], ["t23", "text", "다이메틸 설파이드에서 황의 혼성과 결합각은?", "sp³ 혼성이지만 결합각은 정사면체보다 훨씬 작은 99.1°.", 69, "1.10"], ["t24", "text", "H₂의 두 1s 오비탈이 결합하면 분자 오비탈 이론에서는 어떤 오비탈이 생기나?", "에너지가 낮은 결합성 σ 오비탈과 에너지가 높은 반결합성 σ* 오비탈 두 개가 생기며, 두 전자는 σ 오비탈에 들어간다.", 71, "1.11"], ["t25", "text", "유기 분자를 그리는 세 가지 구조식 표기법은?", "케쿨레 구조식(루이스 구조), 축약 구조식, 선(골격) 구조식.", 74, "1.12"], ["i01", "image", "1.12절 연습문제 1번 그림(육각형 고리) 분자의 탄소와 수소는 각각 몇 개인가?", "탄소 6개, 수소 6개(벤젠).", 78, "1.12"], ["i02", "image", "1.12절 연습문제 2번 선 구조식 분자의 탄소와 수소는 각각 몇 개인가?", "탄소 5개, 수소 10개.", 79, "1.12"], ["i03", "image", "1.12절 연습문제 3번 삼중결합이 있는 선 구조식 분자의 탄소와 수소는 각각 몇 개인가?", "탄소 6개, 수소 10개.", 79, "1.12"], ["i04", "image", "1.11절 예제의 O₂ 분자 오비탈 다이어그램에서 π*2p 오비탈에 있는 홀전자는 몇 개인가?", "2개(π*2p 두 오비탈에 하나씩).", 73, "1.11"], ["i05", "image", "1.11절 예제의 N₂ 분자 오비탈 다이어그램에서 π*2p 오비탈에는 전자가 몇 개 있나?", "0개(비어 있음).", 73, "1.11"], ["i06", "image", "1.4절의 황(S) 루이스 점 기호에서 짝을 이루지 않은 점은 몇 개인가?", "2개(점 6개 중 두 쌍과 홀전자 두 개).", 28, "1.4"], ["i07", "image", "1.4절 그림의 클로로메테인에서 염소 원자에 있는 비공유 전자쌍은 몇 개인가?", "3개.", 31, "1.4"], ["i08", "image", "1.4절 연습문제(H–C–N–C–C(=O)–O–H 구조)에 빠진 비공유 전자쌍을 모두 채우면 몇 쌍이고 어디에 있나?", "총 5쌍: 질소 1쌍, 카보닐 산소 2쌍, 하이드록시 산소 2쌍.", 31, "1.4"], ["i09", "image", "1.8절 연습문제 4번 분자(OH가 붙은 C=C)에서 이중결합 때문에 같은 평면에 놓이는 원자는?", "이중결합 탄소 두 개와 여기에 직접 붙은 원자 네 개(CH₃ 탄소, O, H, CH₂ 탄소).", 58, "1.8"], ["i10", "image", "1.8절 연습문제 3번 그림의 CH₂=NH 분자에서 질소의 비공유 전자쌍이 들어 있는 오비탈은?", "sp² 혼성 오비탈. C와 N 모두 sp² 혼성이다.", 59, "1.8"], ["u01", "unanswerable", "벤젠이 방향족인지 판단하는 휘켈 규칙(4n+2)을 설명해 줘.", "문서에 근거가 없다고 답해야 한다.", null, ""], ["u02", "unanswerable", "SN2 반응에서 입체화학이 반전되는 이유는?", "문서에 근거가 없다고 답해야 한다.", null, ""], ["u03", "unanswerable", "알케인의 IUPAC 명명 규칙을 알려 줘.", "문서에 근거가 없다고 답해야 한다.", null, ""], ["u04", "unanswerable", "키랄 중심의 R/S 배치를 정하는 방법은?", "문서에 근거가 없다고 답해야 한다.", null, ""], ["u05", "unanswerable", "적외선 분광법에서 카보닐(C=O) 흡수는 몇 cm⁻¹ 근처에 나타나나?", "문서에 근거가 없다고 답해야 한다.", null, ""]];
+const TY={text:['텍스트','var(--blue)'],image:['그림','var(--red)'],unanswerable:['문서에 없음','var(--mute)']};
+const gsBody=document.getElementById('gsRows');
+const drawGS=f=>{gsBody.innerHTML=GS.filter(r=>f==='all'||r[1]===f).map(r=>`<tr><td>${esc(r[0])}<span class="ty" style="--c:${TY[r[1]][1]}">${TY[r[1]][0]}</span></td><td>${esc(r[2])}</td><td>${esc(r[3])}</td><td>${r[4]?esc('p'+r[4]+' · '+r[5]):'—'}</td></tr>`).join('')};
+drawGS('all');
+document.querySelectorAll('.filters button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.filters button').forEach(x=>x.setAttribute('aria-pressed',x===b?'true':'false'));drawGS(b.dataset.f)}));
+const SEC=[['1.0','도입','2–4'],['1.1','핵','5–11'],['1.2','오비탈','12–16'],['1.3','전자 배치','17–25'],['1.4','결합 이론 발전','26–39'],['1.5','원자가 결합 이론','40–44'],['1.6','sp³ 메테인','45–49'],['1.7','sp³ 에테인','50–52'],['1.8','sp² 에틸렌','53–60'],['1.9','sp 아세틸렌','61–65'],['1.10','N·O·P·S 혼성','66–70'],['1.11','분자 오비탈 이론','71–73'],['1.12','화학 구조 그리기','74–81']];
+document.getElementById('secMap').innerHTML=SEC.map(x=>`<div><b>${x[0]} ${x[1]}</b>p${x[2]}</div>`).join('');
+document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',async()=>{
+try{await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent);b.textContent='복사됨'}catch(e){b.textContent='복사 실패'}
+setTimeout(()=>b.textContent='복사',1500)}));
+}
+</script>
+</body>
+</html>
