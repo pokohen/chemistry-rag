@@ -15,6 +15,7 @@ from rag.chunking import chunk_pages
 from rag.cleanup import clean_pages
 from rag.config import Config
 from rag.embed import Embedder
+from rag.db import allocate_document_id
 from rag.loaders.pdf import Section, extract_pages, render_page, resolve_pdf_path
 
 
@@ -80,10 +81,11 @@ def ingest_pdf(
                 if _already_indexed(conn, digest):
                     conn.rollback()
                     return IngestResult("skipped (already indexed by SHA-256)")
-                doc_id = conn.execute(
-                    "INSERT INTO documents(source_path, source_type, title, sha256) VALUES (?, 'pdf', ?, ?)",
-                    (source_path, title, digest),
-                ).lastrowid
+                doc_id = allocate_document_id(conn)
+                conn.execute(
+                    "INSERT INTO documents(id, source_path, source_type, title, sha256) VALUES (?, ?, 'pdf', ?, ?)",
+                    (doc_id, source_path, title, digest),
+                )
             else:
                 doc_id = reserved_id
                 changed = conn.execute(

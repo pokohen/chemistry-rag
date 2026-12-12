@@ -1,8 +1,16 @@
 export type ImageMode = 'off' | 'auto' | 'tool'
+/** The settings an answer was actually produced with, echoed by the server. */
+export interface AnswerSettings {
+  image_mode: ImageMode
+  verify: boolean
+  translate: boolean
+  k: number
+}
 export interface HistoryExchange {
   question: string
   answer: string
   image_mode: ImageMode
+  settings?: AnswerSettings
 }
 export interface DocumentInfo {
   id: number
@@ -42,6 +50,7 @@ export interface Hit {
 
 export interface Usage {
   duplicate?: boolean
+  settings?: AnswerSettings
   turns: number
   viewed: PageView[]
   input_tokens: number

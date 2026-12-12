@@ -181,7 +181,7 @@ async function submit(value = question.value, force = false, mode = imageMode.va
   if (!force) question.value = ''
   highlightedAnswer.value = undefined
   const earlier = exchanges.value.filter(entry => entry.completed && !entry.notice && entry.answer.trim())
-  const history = earlier.map(({ question, answer, image_mode }) => ({ question, answer, image_mode }))
+  const history = earlier.map(({ question, answer, image_mode, settings }) => ({ question, answer, image_mode, settings }))
   const entry = reactive<Exchange>({
     id: exchanges.value.length + 1, question: prompt, turn: 0,
     image_mode: mode,
@@ -210,7 +210,7 @@ async function submit(value = question.value, force = false, mode = imageMode.va
           break
         case 'citations': entry.citations = event.data; break
         case 'verify': entry.verification = event.data; break
-        case 'usage': entry.usage = event.data; break
+        case 'usage': entry.usage = event.data; entry.settings = event.data.settings; break
         case 'error':
         case 'refusal': entry.notice = event.data.message; break
       }

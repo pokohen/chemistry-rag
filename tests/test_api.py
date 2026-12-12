@@ -30,7 +30,8 @@ def test_sse_event_order_and_format(tmp_path, monkeypatch):
         ("text", {"delta": "두 개", "turn": 2}), ("citations", [{"number": 1}]),
         ("verify", {"status": "running"}),
         ("verify", {"status": "done", "overall": "ok", "claims": [], "usage": {}, "elapsed": 0.1}),
-        ("usage", {"turns": 2}), ("done", {}),
+        ("usage", {"turns": 2, "settings": {"image_mode": "tool", "verify": True, "translate": True, "k": 4}}),
+        ("done", {}),
     ]
 
     def fake(conn, config, embedder, question, cancelled):
@@ -72,9 +73,18 @@ def test_history_limits_and_original_indices():
     assert index == 6 and len(item.answer) + len(item.question) == 8000
 
 
-@pytest.mark.parametrize("mode,force,reused", [(None, False, True), ("off", False, True),
-                                              ("tool", False, False), ("off", True, False)])
-def test_duplicate_skip_and_bypasses(tmp_path, monkeypatch, mode, force, reused):
+SAME = {"image_mode": "off", "verify": False, "translate": False, "k": 6}
+
+
+@pytest.mark.parametrize("settings,force,reused", [
+    (SAME, False, True),                                # identical settings: reuse
+    (None, False, False),                               # no settings recorded: never reuse
+    ({**SAME, "image_mode": "tool"}, False, False),     # different image mode
+    ({**SAME, "verify": True}, False, False),           # verification was off before, on now
+    ({**SAME, "k": 8}, False, False),                   # different retrieval depth
+    (SAME, True, False),                                # "다시 묻기" forces a new answer
+])
+def test_duplicate_skip_and_bypasses(tmp_path, monkeypatch, settings, force, reused):
     class FixedEmbedder(FakeEmbedder):
         def embed(self, texts):
             assert texts == ["current", "previous"]
@@ -93,9 +103,10 @@ def test_duplicate_skip_and_bypasses(tmp_path, monkeypatch, mode, force, reused)
     monkeypatch.setattr("rag.generate.retrieve", unexpected_retrieval)
     with TestClient(create_app(config_for(tmp_path), FixedEmbedder())) as client:
         response = client.post("/api/ask", json={
-            "question": "current", "image_mode": "off", "force": force,
+            "question": "current", "image_mode": "off", "verify": False, "translate": False, "k": 6,
+            "force": force,
             "history": [{"question": "skipped", "answer": ""},
-                        {"question": "previous", "answer": "answer", "image_mode": mode}],
+                        {"question": "previous", "answer": "answer", "image_mode": "off", "settings": settings}],
         })
     frames = [frame.splitlines() for frame in response.text.strip().split("\n\n")]
     if reused:
@@ -103,6 +114,7 @@ def test_duplicate_skip_and_bypasses(tmp_path, monkeypatch, mode, force, reused)
         assert json.loads(frames[0][1][6:]) == {"index": 1, "similarity": 0.95}
         usage = json.loads(frames[1][1][6:])
         assert usage["duplicate"] and all(value == 0 for key, value in usage.items() if "tokens" in key)
+        assert usage["settings"] == SAME
         assert not calls
     else:
         assert [kind for kind, _ in frames] == ["event: done"]
@@ -177,3 +189,76 @@ def test_restart_resumes_interrupted_indexing(tmp_path):
         client.app.state.wait_for_indexing()
         [doc] = client.get("/api/documents").json()
         assert (doc["id"], doc["status"], doc["chunks"]) == (doc_id, "ready", 1)
+
+
+def test_indexer_survives_a_failing_job_and_stops_with_the_app(tmp_path, monkeypatch):
+    import sqlite3
+    import threading
+
+    import rag.api
+
+    real_open = rag.api.open_db
+    failures = {"left": 4}  # the job's own open plus all three failure-status attempts
+
+    def flaky_open(*args, **kwargs):
+        if threading.current_thread().name == "indexer" and failures["left"]:
+            failures["left"] -= 1
+            raise sqlite3.OperationalError("database is locked")
+        return real_open(*args, **kwargs)
+
+    monkeypatch.setattr(rag.api, "open_db", flaky_open)
+    monkeypatch.setattr(rag.api.time, "sleep", lambda _: None)
+    app = create_app(config_for(tmp_path), FakeEmbedder())
+    with TestClient(app) as client:
+        first = client.post("/api/documents", files={"file": ("a.pdf", sample_pdf("first methane"))}).json()["id"]
+        second = client.post("/api/documents", files={"file": ("b.pdf", sample_pdf("second ethane"))}).json()["id"]
+        client.app.state.wait_for_indexing()
+        status = {doc["id"]: doc["status"] for doc in client.get("/api/documents").json()}
+        # The first job could not even record its failure, so it stays queued for
+        # the next start; the worker kept going and finished the second one.
+        assert status == {first: "indexing", second: "ready"}
+    assert not [t for t in threading.enumerate() if t.name == "indexer" and t.is_alive()]
+
+    with TestClient(app) as client:  # a second lifespan resumes the stuck job
+        client.app.state.wait_for_indexing()
+        assert {doc["id"]: doc["status"] for doc in client.get("/api/documents").json()} == {
+            first: "ready", second: "ready"}
+        assert len([t for t in threading.enumerate() if t.name == "indexer" and t.is_alive()]) == 1
+
+
+def test_deleted_document_ids_are_never_reused(tmp_path):
+    config = config_for(tmp_path)
+    with TestClient(create_app(config, FakeEmbedder())) as client:
+        old = client.post("/api/documents", files={"file": ("old.pdf", sample_pdf("old methane"))}).json()["id"]
+        client.app.state.wait_for_indexing()
+        assert client.get(f"/api/pages/{old}/1").status_code == 200
+        assert client.delete(f"/api/documents/{old}").status_code == 200
+        new = client.post("/api/documents", files={"file": ("new.pdf", sample_pdf("new ethane"))}).json()["id"]
+        client.app.state.wait_for_indexing()
+        assert new > old
+        assert client.get(f"/api/pages/{old}/1").status_code == 404  # an old citation cannot open new.pdf
+        assert client.get(f"/api/pages/{new}/1").status_code == 200
+        assert client.delete(f"/api/documents/{new}").status_code == 200
+
+    # The CLI ingest path shares the same counter.
+    from rag.ingest import ingest_pdf
+    pdf = tmp_path / "direct.pdf"
+    pdf.write_bytes(sample_pdf("direct acetylene"))
+    with closing(open_db(config.db_path, "fake")) as conn:
+        ingest_pdf(pdf, conn, config, FakeEmbedder())
+        assert conn.execute("SELECT MAX(id) FROM documents").fetchone()[0] == new + 1
+
+
+def test_existing_database_starts_the_id_counter_at_its_largest_id(tmp_path):
+    import sqlite3
+
+    config = config_for(tmp_path)
+    with closing(open_db(config.db_path, "fake")) as conn:
+        conn.execute("INSERT INTO documents(id, source_path, source_type, sha256) VALUES (7, 'x', 'pdf', 'h')")
+        conn.execute("DELETE FROM meta WHERE key = 'document_id_hwm'")  # a database from before R02
+        conn.commit()
+    with closing(open_db(config.db_path, "fake")) as conn:
+        assert dict(conn.execute("SELECT * FROM meta"))["document_id_hwm"] == "7"
+        conn.execute("DELETE FROM documents WHERE id = 7")
+        from rag.db import allocate_document_id
+        assert allocate_document_id(conn) == 8

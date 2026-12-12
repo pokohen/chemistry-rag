@@ -78,6 +78,10 @@ def open_db(path: Path, embed_model: str, embed_dim: int = 1024) -> sqlite3.Conn
             with conn:
                 conn.executemany("INSERT OR IGNORE INTO meta VALUES (?, ?)", expected.items())
             actual = dict(conn.execute("SELECT key, value FROM meta"))
+        # Start the document ID high-water mark from the current maximum (R02).
+        with conn:
+            conn.execute("""INSERT OR IGNORE INTO meta VALUES
+                            ('document_id_hwm', (SELECT COALESCE(MAX(id), 0) FROM documents))""")
         for key in ("embed_model", "embed_dim"):
             if actual[key] != expected[key]:
                 warnings.warn(f"Database {key} is {actual[key]}, configured {expected[key]}. Reindex to change embeddings.", stacklevel=2)
@@ -85,3 +89,17 @@ def open_db(path: Path, embed_model: str, embed_dim: int = 1024) -> sqlite3.Conn
     except BaseException:
         conn.close()
         raise
+
+
+def allocate_document_id(conn: sqlite3.Connection) -> int:
+    """Return a document ID that was never used before, even after deletions.
+
+    SQLite reuses the largest rowid once that row is deleted, which would let an
+    old page URL or citation open a different PDF. Call this inside the write
+    transaction that inserts the document.
+    """
+    hwm = conn.execute("SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'document_id_hwm'").fetchone()
+    largest = conn.execute("SELECT COALESCE(MAX(id), 0) FROM documents").fetchone()[0]
+    doc_id = max(hwm[0] if hwm else 0, largest) + 1
+    conn.execute("INSERT OR REPLACE INTO meta VALUES ('document_id_hwm', ?)", (str(doc_id),))
+    return doc_id

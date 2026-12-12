@@ -5,6 +5,8 @@ import logging
 import re
 import queue
 import shutil
+import sqlite3
+import time
 import unicodedata
 from contextlib import asynccontextmanager, closing
 from dataclasses import asdict, replace
@@ -21,7 +23,7 @@ from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from rag.config import Config
-from rag.db import open_db
+from rag.db import allocate_document_id, open_db
 from rag.embed import BgeM3Embedder, Embedder
 from rag.generate import REFUSAL_MESSAGE, answer_events, claude_client
 from rag.ingest import ingest_pdf
@@ -32,6 +34,20 @@ MAX_UPLOAD = 50 * 1024 * 1024
 HISTORY_LIMIT = 8_000
 ANSWER_LIMIT = 1_200
 ImageMode = Literal["off", "auto", "tool"]
+LOG = logging.getLogger("rag.api")
+
+
+class AnswerSettings(BaseModel):
+    """The settings an answer was actually produced with (R03)."""
+    image_mode: ImageMode
+    verify: bool
+    translate: bool
+    k: int
+
+
+def resolved_settings(options: Config) -> AnswerSettings:
+    return AnswerSettings(image_mode=options.image_mode, verify=options.verify == "on",
+                          translate=options.query_translate == "on", k=options.final_k)
 
 
 def clip_answer(answer: str, limit: int) -> str:
@@ -47,6 +63,9 @@ class HistoryExchange(BaseModel):
     question: str = Field(max_length=HISTORY_LIMIT)
     answer: str = Field(max_length=ANSWER_LIMIT)
     image_mode: ImageMode | None = None
+    # Echoed back from the earlier answer's usage event. Without it the
+    # exchange is still context, but never reused as a duplicate (R03).
+    settings: AnswerSettings | None = None
     status: Literal["done", "refusal", "error"] = "done"
 
     @field_validator("question", "answer", mode="before")
@@ -110,32 +129,52 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
     def connect():
         return closing(open_db(config.db_path, encoder.model, config.embed_dim))
 
-    # One indexing worker processes uploads in order; parallel jobs on a
-    # small server only fight over the CPU and the embedding lock.
-    jobs: queue.Queue = queue.Queue()
+    # One indexing worker per app lifespan processes uploads in order; parallel
+    # jobs on a small server only fight over the CPU and the embedding lock.
+    indexer: dict = {}
 
-    def worker():
+    def worker(jobs: queue.Queue):
         while True:
-            doc_id, path = jobs.get()
+            job = jobs.get()
             try:
-                index_upload(doc_id, path)
+                if job is None:  # shutdown sentinel
+                    return
+                index_upload(*job)
+            except Exception:  # never let one job stop the queue (R01)
+                LOG.exception("Indexing worker error for document %s", job[0] if job else None)
             finally:
                 jobs.task_done()
 
     @asynccontextmanager
-    async def lifespan(_):
+    async def lifespan(app_: FastAPI):
         with connect() as conn:
             conn.execute("PRAGMA journal_mode = WAL")
             pending = conn.execute(
                 """SELECT d.id, d.source_path FROM documents d JOIN document_jobs j ON j.document_id = d.id
                    WHERE j.status = 'indexing' ORDER BY d.id""").fetchall()
-        Thread(target=worker, name="indexer", daemon=True).start()
+        jobs: queue.Queue = queue.Queue()
+        thread = Thread(target=worker, args=(jobs,), name="indexer", daemon=True)
+        indexer.update(jobs=jobs, thread=thread)
+        app_.state.wait_for_indexing = jobs.join
+        thread.start()
         for doc_id, path in pending:  # resume jobs interrupted by a restart
             jobs.put((doc_id, Path(path)))
-        yield
+        try:
+            yield
+        finally:
+            # Let the active job finish; unstarted jobs stay 'indexing' in the
+            # database and are queued again on the next start.
+            while True:
+                try:
+                    jobs.get_nowait()
+                except queue.Empty:
+                    break
+                jobs.task_done()
+            jobs.put(None)
+            await asyncio.to_thread(thread.join, 30)
+            indexer.clear()
 
     app = FastAPI(lifespan=lifespan)
-    app.state.wait_for_indexing = jobs.join
     app.add_middleware(
         CORSMiddleware, allow_origins=["http://localhost:5173"],
         allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"],
@@ -174,6 +213,7 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
             verify=config.verify if body.verify is None else ("on" if body.verify in (True, "on") else "off"),
         )
         history = trim_history(body.history)
+        settings = resolved_settings(options)
 
         async def events():
             loop = asyncio.get_running_loop()
@@ -186,8 +226,10 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
 
             def produce():
                 try:
+                    # Reuse only answers made with the same settings; changing a
+                    # control (e.g. turning verification on) must run again.
                     matching = [(index, item.question) for index, item in history
-                                if item.image_mode in (None, options.image_mode)]
+                                if item.settings == settings]
                     if matching and not body.force:
                         current, *previous = encoder.embed([question, *(q for _, q in matching)])
                         similarity, index = max(
@@ -199,7 +241,7 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                             publish({"type": "usage", "data": {
                                 "input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0,
                                 "cache_creation_input_tokens": 0, "turns": 0, "viewed": [], "elapsed": 0,
-                                "time_to_first_token": 0, "duplicate": True,
+                                "time_to_first_token": 0, "duplicate": True, "settings": settings.model_dump(),
                             }})
                             publish({"type": "done", "data": {}})
                             return
@@ -210,6 +252,8 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                         for event in stream:
                             if cancelled.is_set():
                                 break
+                            if event["type"] == "usage":
+                                event = {**event, "data": {**event["data"], "settings": settings.model_dump()}}
                             publish(event)
                 except anthropic.APIStatusError as exc:
                     publish({"type": "error", "data": {"message": f"Claude 요청 실패 (HTTP {exc.status_code})"}})
@@ -221,6 +265,7 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                         message = "서버에서 Claude 인증 정보를 설정해 주세요."
                     publish({"type": "error", "data": {"message": message}})
                 except Exception:
+                    LOG.exception("Answer stream failed")
                     publish({"type": "error", "data": {"message": "응답 생성에 실패했습니다."}})
                 finally:
                     publish(None)
@@ -264,14 +309,25 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
             return result
 
     def index_upload(doc_id, path):
-        with connect() as conn:
-            try:
+        try:
+            with connect() as conn:
                 if ingest_pdf(path, conn, config, encoder, reserved_id=doc_id).status == "indexed":
                     return
-            except Exception:
-                logging.getLogger("rag.api").exception("Indexing failed for document %s", doc_id)
-            with conn:
-                conn.execute("UPDATE document_jobs SET status = 'error' WHERE document_id = ?", (doc_id,))
+        except Exception:
+            LOG.exception("Indexing failed for document %s", doc_id)
+        mark_failed(doc_id)
+
+    def mark_failed(doc_id, attempts=3):
+        # A busy or briefly unavailable database should not leave the job stuck
+        # in 'indexing'; if it stays unavailable the row is retried on restart.
+        for attempt in range(attempts):
+            try:
+                with connect() as conn, conn:
+                    conn.execute("UPDATE document_jobs SET status = 'error' WHERE document_id = ?", (doc_id,))
+                return
+            except sqlite3.Error:
+                LOG.warning("Could not record failure for document %s (attempt %d)", doc_id, attempt + 1)
+                time.sleep(0.5 * (attempt + 1))
 
     @app.post("/api/documents", status_code=202)
     def upload(file: UploadFile):
@@ -306,13 +362,14 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                 existing = conn.execute("SELECT id FROM documents WHERE sha256 = ?", (checksum,)).fetchone()
                 if existing:
                     return {"id": existing[0]}
-                doc_id = conn.execute(
-                    "INSERT INTO documents(source_path, source_type, title, sha256) VALUES (?, 'pdf', ?, ?)",
-                    (str(path), path.stem, checksum),
-                ).lastrowid
+                doc_id = allocate_document_id(conn)
+                conn.execute(
+                    "INSERT INTO documents(id, source_path, source_type, title, sha256) VALUES (?, ?, 'pdf', ?, ?)",
+                    (doc_id, str(path), path.stem, checksum),
+                )
                 conn.execute("INSERT INTO document_jobs VALUES (?, 'indexing')", (doc_id,))
             keep = True
-            jobs.put((doc_id, path))
+            indexer["jobs"].put((doc_id, path))
             return {"id": doc_id}
         finally:
             if not keep:

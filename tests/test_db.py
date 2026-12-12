@@ -10,7 +10,7 @@ def test_schema_and_fts_triggers(tmp_path):
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"documents", "chunks", "chunks_fts", "chunks_vec", "page_images", "meta"} <= tables
         assert dict(conn.execute("SELECT * FROM meta")) == {
-            "embed_model": "fake", "embed_dim": "1024", "schema_version": "1"
+            "embed_model": "fake", "embed_dim": "1024", "schema_version": "1", "document_id_hwm": "0",
         }
         doc = conn.execute("INSERT INTO documents(source_path, source_type, sha256) VALUES ('a', 'pdf', 'hash')").lastrowid
         chunk = conn.execute(
