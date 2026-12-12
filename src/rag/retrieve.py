@@ -12,6 +12,21 @@ from rag.config import Config
 from rag.embed import Embedder
 
 
+# File names that say nothing about the book, e.g. LibreTexts downloads are all "Full.pdf".
+GENERIC_NAME = re.compile(r"^(full|book|download|document|untitled|file|output)[\W_\d]*$", re.I)
+
+
+def display_name(filename: str, title: str | None) -> str:
+    """The name to show for a document: its file name, or the PDF title when the file name is generic."""
+    stem = Path(filename.strip()).stem.strip()
+    title = (title or "").strip()
+    generic = GENERIC_NAME.match(stem) or stem.isdigit()
+    useful_title = title and not GENERIC_NAME.match(Path(title).stem) and title not in {stem, filename.strip()}
+    if generic and useful_title:
+        return title
+    return stem.replace("_", " ")
+
+
 @dataclass(frozen=True)
 class Hit:
     chunk_id: int
@@ -26,6 +41,7 @@ class Hit:
     rrf_rank: int | None = None
     rerank_score: int | None = None
     rerank_rank: int | None = None
+    name: str = ""  # display name (see display_name)
 
 
 def fts_query(question: str) -> str:
@@ -87,13 +103,15 @@ def fuse(conn: sqlite3.Connection, lists: list[tuple[list[int], list[int]]], lim
     hits = []
     order = sorted(scores, key=lambda key: (-scores[key], key))[:limit]
     for position, chunk_id in enumerate(order, 1):
-        chunk_text, locator, document_id, source = conn.execute(
-            """SELECT c.text, c.locator, d.id, d.source_path FROM chunks AS c
+        chunk_text, locator, document_id, source, title = conn.execute(
+            """SELECT c.text, c.locator, d.id, d.source_path, d.title FROM chunks AS c
                JOIN documents AS d ON d.id = c.document_id WHERE c.id = ?""",
             (chunk_id,),
         ).fetchone()
-        hits.append(Hit(chunk_id, chunk_text, json.loads(locator), document_id, Path(source).name,
-                        bm25_ranks.get(chunk_id), vec_ranks.get(chunk_id), scores[chunk_id], position))
+        filename = Path(source).name
+        hits.append(Hit(chunk_id, chunk_text, json.loads(locator), document_id, filename,
+                        bm25_ranks.get(chunk_id), vec_ranks.get(chunk_id), scores[chunk_id], position,
+                        name=display_name(filename, title)))
     return hits
 
 

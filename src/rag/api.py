@@ -27,7 +27,7 @@ from rag.db import allocate_document_id, open_db
 from rag.embed import BgeM3Embedder, Embedder
 from rag.generate import REFUSAL_MESSAGE, answer_events, claude_client
 from rag.ingest import ingest_pdf
-from rag.retrieve import retrieve
+from rag.retrieve import display_name, retrieve
 
 
 MAX_UPLOAD = 50 * 1024 * 1024
@@ -322,7 +322,8 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                     """SELECT json_extract(locator, '$.section'), COUNT(*)
                        FROM chunks WHERE document_id = ? GROUP BY 1 ORDER BY MIN(ord)""", (doc_id,)
                 ).fetchall()
-                result.append({"id": doc_id, "file": Path(path).name, "title": title, "pages": pages,
+                result.append({"id": doc_id, "file": Path(path).name, "title": title,
+                               "name": display_name(Path(path).name, title), "pages": pages,
                                "chunks": sum(count for _, count in sections), "figure_pages": figures,
                                "sections": [section for section, _ in sections if section], "status": status})
             return result

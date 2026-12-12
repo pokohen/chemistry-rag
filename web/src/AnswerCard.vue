@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import AnswerVerification from './AnswerVerification.vue'
-import { documentName, pageUrl } from './api'
+import { label, pageUrl } from './api'
 import type { Page } from './api'
 import { renderAnswer } from './citations'
 import type { Exchange } from './exchange'
@@ -56,9 +56,9 @@ function revealFocusedLink(event: FocusEvent) {
     <p v-if="entry.notice" class="notice" role="status">{{ entry.notice }}</p>
     <div v-if="entry.citations.length" class="source-chips" aria-label="인용 페이지">
       <button v-for="cite in entry.citations" :key="cite.number"
-        :title="`[${cite.number}] ${documentName(cite.file)} p${cite.page}`" @click="emit('open', cite)">
+        :title="`[${cite.number}] ${label(cite)} p${cite.page}`" @click="emit('open', cite)">
         <img :src="pageUrl(cite)" alt="" loading="lazy">
-        <span>{{ documentName(cite.file) }}</span><strong>p{{ cite.page }}</strong>
+        <span>{{ label(cite) }}</span><strong>p{{ cite.page }}</strong>
       </button>
     </div>
     <AnswerVerification v-if="entry.verification" :result="entry.verification" />

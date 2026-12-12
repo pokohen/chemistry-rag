@@ -105,7 +105,7 @@ def candidate_block(index: int, hit: Hit, tokens: int = CANDIDATE_TOKENS) -> str
     pages = hit.locator.get("pages") or [hit.locator["page"]] * 2
     page = f"p{pages[0]}" + (f"–{pages[1]}" if pages[1] != pages[0] else "")
     section = f" §{hit.locator['section']}" if hit.locator.get("section") else ""
-    name = hit.filename.removesuffix(".pdf").replace("_", " ")
+    name = hit.name or hit.filename.removesuffix(".pdf").replace("_", " ")
     source = escape(f"{name} {page}{section}", quote=True)
     return f'<candidate id="{index}" source="{source}">\n{escape(trim(hit.text, tokens), quote=False)}\n</candidate>'
 

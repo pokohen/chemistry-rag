@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { documentName, pageUrl } from './api'
+import { label, pageUrl } from './api'
 import type { Hit, Page } from './api'
 import type { Exchange } from './exchange'
 
@@ -41,7 +41,7 @@ function snippet(text: string) {
   return segments
 }
 function getPage(hit: Hit): Page {
-  return { document_id: hit.document_id, file: hit.filename, page: hit.locator.page ?? hit.locator.pages?.[0] ?? 1 }
+  return { document_id: hit.document_id, file: hit.filename, name: hit.name, page: hit.locator.page ?? hit.locator.pages?.[0] ?? 1 }
 }
 const results = computed(() => props.entry.hits.map((hit, index) => {
   const page = getPage(hit)
@@ -58,7 +58,7 @@ const results = computed(() => props.entry.hits.map((hit, index) => {
       <li v-for="{ hit, page, pages, cited, snippet: parts } in results.slice(0, expanded ? undefined : 4)" :key="hit.chunk_id">
         <button class="result-row" @click="emit('open', page)">
           <span class="result-copy">
-            <strong class="result-title">{{ documentName(hit.filename) }}</strong>
+            <strong class="result-title">{{ label(hit) }}</strong>
             <span class="result-meta">
               p{{ pages[0] }}<template v-if="pages[1] !== pages[0]">–{{ pages[1] }}</template>
               <template v-if="hit.locator.section"> · §{{ hit.locator.section }}</template>

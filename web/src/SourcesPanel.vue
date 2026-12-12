@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { documentName, pageAlt, pageUrl } from './api'
+import { label, pageAlt, pageUrl } from './api'
 import type { Page } from './api'
 import type { Exchange } from './exchange'
 
@@ -23,7 +23,7 @@ const emit = defineEmits<{ open: [page: Page] }>()
         <p v-if="!entry.citations.length && !entry.pages.length" class="source-empty">표시할 인용 또는 페이지가 없습니다.</p>
         <div v-for="cite in entry.citations" :id="`source-${entry.id}-${cite.number}`"
           :key="cite.number" class="source-card" :class="{ highlighted: focused === cite.number }" tabindex="-1">
-          <div class="source-label"><span class="counter">{{ cite.number }}</span><span :title="cite.file">{{ documentName(cite.file) }}</span></div>
+          <div class="source-label"><span class="counter">{{ cite.number }}</span><span :title="cite.file">{{ label(cite) }}</span></div>
           <p class="page-label">p{{ cite.pages[0] }}<template v-if="cite.pages[0] !== cite.pages[1]">–{{ cite.pages[1] }}</template>
             <template v-if="cite.section"> · §{{ cite.section }}</template></p>
           <blockquote>{{ cite.text }}</blockquote>

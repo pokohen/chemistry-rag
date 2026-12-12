@@ -45,3 +45,21 @@ def test_hybrid_search_with_fake_embeddings(tmp_path):
 
         translated = retrieve(conn, config, embedder, "수", "오비탈")
         assert {hit.chunk_id for hit in translated if hit.bm25_rank} == {1, 2}
+
+
+def test_display_name_uses_the_pdf_title_only_for_generic_file_names():
+    from rag.retrieve import display_name
+
+    assert display_name("Full.pdf", "Environmental Chemistry") == "Environmental Chemistry"
+    assert display_name("full (1).pdf", "Organic Chemistry I") == "Organic Chemistry I"
+    assert display_name("유기화학_1장_구조와결합.pdf", "유기화학_1장_구조와결합") == "유기화학 1장 구조와결합"
+    assert display_name("LibreTexts_OrgChemI_ch1.pdf", "1: Structure and Bonding") == "LibreTexts OrgChemI ch1"
+    assert display_name("Full.pdf", "") == "Full"
+
+
+def test_display_name_edge_cases():
+    from rag.retrieve import display_name
+
+    assert display_name(" Full.pdf", "Organic Chemistry I") == "Organic Chemistry I"
+    assert display_name("12345.pdf", "Environmental Chemistry") == "Environmental Chemistry"
+    assert display_name("Full.pdf", "Full.pdf") == "Full"  # metadata repeats the file name

@@ -14,6 +14,7 @@ export interface HistoryExchange {
   settings?: AnswerSettings
 }
 export interface DocumentInfo {
+  name?: string
   id: number
   file: string
   pages: number
@@ -24,6 +25,7 @@ export interface DocumentInfo {
 }
 
 export interface Page {
+  name?: string
   document_id: number
   file: string
   page: number
@@ -41,6 +43,7 @@ export interface Citation extends Page {
 }
 
 export interface Hit {
+  name?: string
   chunk_id: number
   document_id: number
   filename: string
@@ -116,8 +119,11 @@ export async function responseError(response: Response, fallback: string) {
 }
 
 export const documentName = (file: string) => file.replace(/\.pdf$/i, "").replace(/_/g, " ")
+/** The server's display name (the PDF title when the file name is generic, e.g. "Full.pdf"). */
+export const label = (item: { file?: string; filename?: string; name?: string }) =>
+  item.name || documentName(item.file ?? item.filename ?? "")
 export const pageUrl = (page: Page) => `/api/pages/${page.document_id}/${page.page}`
-export const pageAlt = (page: Page) => `${page.file} p${page.page}`
+export const pageAlt = (page: Page) => `${label(page)} p${page.page}`
 
 export async function ask(
   body: { question: string; image_mode: ImageMode; retrieval_mode: RetrievalMode; verify: boolean; k: number;

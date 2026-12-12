@@ -57,7 +57,7 @@ def test_verification_prompt_reuses_text_and_both_image_modes(tmp_path):
     hit = Hit(1, "exact chunk text", {"page": 3, "section": "1.1"}, 1, "book.pdf", 1, 1, 0.1)
     initial = build_content([hit], "original question", [(1, "book.pdf", 3, path)])
     tool_image = image_block(path)
-    tool_label = {"type": "text", "text": "book.pdf p4"}
+    tool_label = {"type": "text", "text": "[D1] book p4"}
     messages = [
         {"role": "user", "content": initial},
         {"role": "assistant", "content": []},
@@ -69,7 +69,7 @@ def test_verification_prompt_reuses_text_and_both_image_modes(tmp_path):
     content = verification_content("original question", "final answer", messages)
     assert content == [
         {"type": "text", "text": "Question:\noriginal question\n\nAnswer:\nfinal answer"},
-        {"type": "text", "text": "Source: book.pdf p3 §1.1\nexact chunk text"},
+        {"type": "text", "text": "Source: [D1] book p3 §1.1\nexact chunk text"},
         initial[1], initial[2], tool_image, tool_label,
     ]
     assert content[2] is initial[1] and content[4] is tool_image

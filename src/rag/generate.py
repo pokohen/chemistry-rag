@@ -18,14 +18,16 @@ from PIL import Image
 from rag.config import Config
 from rag.embed import Embedder
 from rag.rerank import bilingual_retrieve
-from rag.retrieve import Hit
+from rag.retrieve import Hit, display_name
 from rag.verify import ERROR_MESSAGE, USAGE_FIELDS, verify_answer
 
 
 SYSTEM_PROMPT = (
     "제공된 문서에 근거해서만 답하세요. 문서에 답의 근거가 없으면 "
     "문서에서 확인할 수 없다고 명확히 말하세요. 그림을 근거로 쓸 때는 "
-    "해당 PDF 페이지 번호를 밝히세요. 한국어로 답하세요."
+    "해당 PDF 페이지 번호를 밝히세요. 한국어로 답하세요. "
+    "문서 제목 앞의 [D1] 같은 참조 번호는 페이지를 요청할 때만 쓰고, "
+    "답변에서는 문서 이름으로 가리키세요."
 )
 HISTORY_PROMPT = (
     "\n\n이전 질문과 답변은 이 대화의 맥락입니다. 새 질문에 이미 답했다면 반복하지 말고 "
@@ -39,13 +41,14 @@ VIEW_PAGE = {
     "description": (
         "Show the full-page image of one PDF page from the provided documents. "
         "Use it when the answer depends on a figure, diagram, structure drawing or table "
-        "that the text extract does not capture. Give the file name and page number "
-        "exactly as in the document titles."
+        "that the text extract does not capture. Give the document reference shown in square "
+        "brackets at the start of each document title (for example D1) and the PDF page number."
     ),
     "input_schema": {
         "type": "object",
-        "properties": {"file": {"type": "string"}, "page": {"type": "integer"}},
-        "required": ["file", "page"],
+        "properties": {"doc": {"type": "string", "description": "Document reference such as D1"},
+                       "page": {"type": "integer"}},
+        "required": ["doc", "page"],
         "additionalProperties": False,
     },
     "strict": True,
@@ -76,11 +79,28 @@ def page_range(hit: Hit) -> tuple[int, int]:
     return page, page
 
 
-def document_title(hit: Hit) -> str:
+def document_refs(hits: Sequence[Hit]) -> dict[int, str]:
+    """A short reference (D1, D2, ...) per document, in hit order.
+
+    Two books can share a file name (LibreTexts downloads are all "Full.pdf"),
+    so Claude names a document by this reference when it asks for a page.
+    """
+    refs: dict[int, str] = {}
+    for hit in hits:
+        refs.setdefault(hit.document_id, f"D{len(refs) + 1}")
+    return refs
+
+
+def hit_name(hit: Hit) -> str:
+    return hit.name or Path(hit.filename).stem.replace("_", " ")
+
+
+def document_title(hit: Hit, ref: str | None = None) -> str:
     first, last = page_range(hit)
     page = str(first) if first == last else f"{first}–{last}"
     section = hit.locator.get("section")
-    return f"{hit.filename} p{page}" + (f" §{section}" if section else "")
+    prefix = f"[{ref}] " if ref else ""
+    return f"{prefix}{hit_name(hit)} p{page}" + (f" §{section}" if section else "")
 
 
 def terms(text: str) -> set[str]:
@@ -126,41 +146,43 @@ def build_content(hits, question, pages, history=()):
     ]
     if content:
         content[-1]["cache_control"] = {"type": "ephemeral"}
+    refs = document_refs(hits)
+    names = {hit.document_id: hit_name(hit) for hit in hits}
     content.extend(
         {
             "type": "document",
             "source": {"type": "text", "media_type": "text/plain", "data": hit.text},
-            "title": document_title(hit),
+            "title": document_title(hit, refs[hit.document_id]),
             "citations": {"enabled": True},
         }
         for hit in hits
     )
     labels = []
-    for _, filename, page, path in pages:
+    for doc_id, filename, page, path in pages:
         content.append(image_block(path))
-        labels.append(f"{len(labels) + 1}. {filename} p{page}")
+        labels.append(f"{len(labels) + 1}. [{refs.get(doc_id, '?')}] {names.get(doc_id, filename)} p{page}")
     if labels:
         question = "첨부 이미지 순서와 PDF 페이지\n" + "\n".join(labels) + "\n\n" + question
     content.append({"type": "text", "text": question})
     return content
 
 
-def resolve_page(conn, payload):
-    if not isinstance(payload, dict) or set(payload) != {"file", "page"}:
+def resolve_page(conn, payload, refs: dict[int, str]):
+    """Find the requested page among the documents given to Claude, by reference (D1, D2, ...)."""
+    if not isinstance(payload, dict) or set(payload) != {"doc", "page"}:
         return None
-    file, page = payload["file"], payload["page"]
-    if not isinstance(file, str) or type(page) is not int or not 1 <= page < 2**63:
+    doc, page = payload["doc"], payload["page"]
+    if not isinstance(doc, str) or type(page) is not int or not 1 <= page < 2**63:
         return None
-    name = unicodedata.normalize("NFC", file)
-    matches = [
-        (doc_id, name, page, path)
-        for doc_id, source, path in conn.execute(
-            """SELECT d.id, d.source_path, p.path FROM documents d
-               JOIN page_images p ON p.document_id = d.id WHERE p.page = ?""", (page,)
-        )
-        if unicodedata.normalize("NFC", Path(source).name) == name
-    ]
-    return matches[0] if len(matches) == 1 else None
+    wanted = doc.strip().strip("[]").upper()
+    doc_id = next((doc_id for doc_id, ref in refs.items() if ref == wanted), None)
+    if doc_id is None:
+        return None
+    row = conn.execute(
+        """SELECT d.source_path, p.path FROM documents d
+           JOIN page_images p ON p.document_id = d.id WHERE d.id = ? AND p.page = ?""", (doc_id, page),
+    ).fetchone()
+    return (doc_id, Path(row[0]).name, page, row[1]) if row else None
 
 
 def citation_data(message, hits, positions, viewed):
@@ -183,7 +205,7 @@ def citation_data(message, hits, positions, viewed):
             key = doc, quote
             item = citations.setdefault(key, {
                 "number": len(citations) + 1, "document_index": doc, "document_id": hit.document_id,
-                "file": hit.filename, "page": page, "pages": [first, last],
+                "file": hit.filename, "name": hit.name, "page": page, "pages": [first, last],
                 "section": hit.locator.get("section"), "text": quote, "offsets": [],
             })
             position = positions.get((index, i), length)
@@ -204,9 +226,12 @@ def generate(
     messages = [{"role": "user", "content": build_content(hits, question, pages, history)}]
     viewed = []
 
+    names = {hit.document_id: hit.name for hit in hits}
+    refs = document_refs(hits)
+
     def page_event(item):
         doc_id, filename, page, _ = item
-        data = {"document_id": doc_id, "file": filename, "page": page, "mode": mode}
+        data = {"document_id": doc_id, "file": filename, "name": names.get(doc_id, ""), "page": page, "mode": mode}
         viewed.append(data)
         return {"type": "page_view", "data": data}
 
@@ -305,16 +330,18 @@ def generate(
             result = {"type": "tool_result", "tool_use_id": block.id}
             if len(viewed) >= cap:
                 result.update(is_error=True, content="page limit reached, answer from what you have")
-            elif block.name != "view_page" or not (item := resolve_page(conn, block.input)):
-                result.update(is_error=True, content="Unknown file or invalid PDF page")
+            elif block.name != "view_page" or not (item := resolve_page(conn, block.input, refs)):
+                known = ", ".join(refs.values()) or "none"
+                result.update(is_error=True, content=f"Unknown document reference or page. Use one of: {known}")
             else:
-                _, filename, page, path = item
+                doc_id, filename, page, path = item
                 try:
                     image = image_block(path)
                 except OSError:
                     result.update(is_error=True, content="Stored page image is unavailable")
                 else:
-                    result["content"] = [image, {"type": "text", "text": f"{filename} p{page}"}]
+                    label = f"[{refs[doc_id]}] {names.get(doc_id) or Path(filename).stem} p{page}"
+                    result["content"] = [image, {"type": "text", "text": label}]
                     yield page_event(item)
             results.append(result)
         messages.append({"role": "user", "content": results})

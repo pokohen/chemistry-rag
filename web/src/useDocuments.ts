@@ -1,5 +1,5 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { responseError } from './api'
+import { label, responseError } from './api'
 import type { DocumentInfo } from './api'
 
 const MAX_UPLOAD = 50 * 1024 * 1024
@@ -9,7 +9,7 @@ export function useDocuments() {
   const documents = ref<DocumentInfo[]>([])
   // 가나다순, numbers in natural order (2장 before 10장).
   const sorted = computed(() => [...documents.value].sort(
-    (a, b) => a.file.localeCompare(b.file, 'ko', { numeric: true, sensitivity: 'base' })))
+    (a, b) => label(a).localeCompare(label(b), 'ko', { numeric: true, sensitivity: 'base' })))
   const notice = ref('')
   const progress = ref<number>()
   const removing = ref(false)

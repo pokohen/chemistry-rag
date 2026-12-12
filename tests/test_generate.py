@@ -34,18 +34,21 @@ def test_auto_shares_budget_across_figure_hits_and_reaches_rank_six(tmp_path):
             conn.execute("INSERT INTO page_images VALUES (1, ?, ?, ?)", (page, str(path), figure))
         chosen = select_pages(conn, hits, "oxygen example", 3, tmp_path)
         assert [item[2] for item in chosen] == [2, 5, 73]
-        assert resolve_page(conn, {"file": "cafe\u0301.pdf", "page": 73}) == chosen[-1]
-        assert resolve_page(conn, {"file": "café.pdf", "page": True}) is None
-        assert resolve_page(conn, {"file": "../café.pdf", "page": 73}) is None
+        refs = {1: "D1"}
+        assert resolve_page(conn, {"doc": "D1", "page": 73}, refs) == chosen[-1]
+        assert resolve_page(conn, {"doc": "[d1]", "page": 73}, refs) == chosen[-1]
+        assert resolve_page(conn, {"doc": "D1", "page": True}, refs) is None
+        assert resolve_page(conn, {"doc": "D2", "page": 73}, refs) is None  # not given to Claude
+        assert resolve_page(conn, {"file": "café.pdf", "page": 73}, refs) is None
         content = build_content(hits, "oxygen example", chosen)
-        assert content[0]["title"] == "café.pdf p1–3 §1.1"
+        assert content[0]["title"] == "[D1] café p1–3 §1.1"
         assert content[0]["citations"] == {"enabled": True}
         for page, block in zip((2, 5, 73), content[6:-1], strict=True):
             assert block["type"] == "image"
             with Image.open(BytesIO(base64.b64decode(block["source"]["data"]))) as image:
                 assert image.size == (1568, 784)
                 assert image.getpixel((0, 0)) == (page, 0, 0)
-        assert "1. café.pdf p2" in content[-1]["text"]
+        assert "1. [D1] café p2" in content[-1]["text"]
 
 
 def test_citations_preserve_sentence_offsets():

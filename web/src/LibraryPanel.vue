@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { documentName } from './api'
+import { label } from './api'
 import type { useDocuments } from './useDocuments'
 
 const props = defineProps<{ library: ReturnType<typeof useDocuments> }>()
@@ -44,7 +44,7 @@ async function confirmRemove(id: number) {
       <div class="doc-items">
         <details v-for="doc in sorted" :key="doc.id" class="document">
           <summary :title="doc.file">
-            <span class="document-title">{{ documentName(doc.file) }}</span>
+            <span class="document-title">{{ label(doc) }}</span>
             <span class="badge" :class="doc.status">{{ statusLabel[doc.status] }}</span>
           </summary>
           <div class="doc-body">

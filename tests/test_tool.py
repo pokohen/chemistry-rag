@@ -8,6 +8,7 @@ from PIL import Image
 from rag.config import Config
 from rag.db import open_db
 from rag.generate import generate
+from rag.retrieve import Hit
 
 
 def response(reason, *content):
@@ -48,12 +49,13 @@ def run(tmp_path, *messages):
         Image.new("RGB", (4, 4)).save(image)
         conn.execute("INSERT INTO documents VALUES (1, 'book.pdf', 'pdf', 'Book', 'hash', NULL)")
         conn.execute("INSERT INTO page_images VALUES (1, 1, ?, 1)", (str(image),))
-        events = list(generate(client, conn, [], "question", config, Event()))
+        hit = Hit(1, "text", {"page": 1}, 1, "book.pdf", None, None, 0.0, name="Book")
+        events = list(generate(client, conn, [hit], "question", config, Event()))
     return events, streams.requests
 
 
 def tool(id, page):
-    return NS(type="tool_use", id=id, name="view_page", input={"file": "book.pdf", "page": page})
+    return NS(type="tool_use", id=id, name="view_page", input={"doc": "D1", "page": page})
 
 
 def test_tool_turn_preserves_blocks_and_validates_requests(tmp_path):
@@ -64,12 +66,14 @@ def test_tool_turn_preserves_blocks_and_validates_requests(tmp_path):
     first, second = requests
     assert "tool_choice" not in first[1]
     assert first[1]["tools"][0]["strict"] is True
-    assert first[0][0]["content"] == [{"type": "text", "text": "question"}]
+    assert first[0][0]["content"][0]["title"] == "[D1] Book p1"
+    assert first[0][0]["content"][-1] == {"type": "text", "text": "question"}
     assert second[0][1]["content"] is initial.content
     invalid, valid, capped = second[0][2]["content"]
     assert invalid["is_error"]
     assert valid["content"][0]["source"]["media_type"] == "image/png"
-    assert valid["content"][1]["text"] == "book.pdf p1"
+    assert valid["content"][1]["text"] == "[D1] Book p1"
+    assert "D1" in invalid["content"]  # tells Claude which references exist
     assert capped["content"] == "page limit reached, answer from what you have"
 
 
