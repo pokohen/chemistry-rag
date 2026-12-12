@@ -21,18 +21,49 @@ def strip_page_index(text: str) -> str:
 
 # LibreTexts boilerplate repeated on many pages: per-page license notes,
 # placeholders for videos that a PDF cannot play, and "219 (10.1.1)" footers.
-LICENSE_NOTE = re.compile(
-    r"This page titled[\s\S]{0,600}?(?:LibreTexts platform\.|and/or curated by[^\n]*?(?:\.(?=\s|$)|$))", re.M)
-LICENSE_LEFTOVER = re.compile(
-    r"^.*(?:authored, remixed, and/or curated|edited to the style and standards of the LibreTexts).*$\n?", re.M)
+# A LibreTexts license note, matched on text whose line breaks were joined:
+# "This page titled X is shared under a CC BY-NC-SA 4.0 license and was
+# authored, remixed, and/or curated by Y [via source content ... LibreTexts platform]."
+LICENSE_SENTENCE = re.compile(
+    r"This page titled .{1,300}? is shared under (?:a |an )?.{0,60}?license and was authored, remixed, "
+    r"and/or curated by [^.]{1,160}?(?: via source content that was edited to the style and standards "
+    r"of the LibreTexts platform)?\.")
+LICENSE_LINES = 5  # a note wraps over at most this many lines
 MEDIA_PLACEHOLDER = re.compile(
     r"^\s*(?:This interactive element is not available in this format\..*|View this YouTube Video online"
     r"|YouTube Video|Visit the link or scan the QR code.*)\s*$\n?", re.M)
 PAGE_FOOTER = re.compile(r"^\s*\d{1,4}\s+\(\d{1,2}(?:\.\d+){1,3}\)\s*$\n?", re.M)
 
 
+def _strip_license_notes(text: str) -> str:
+    """Remove whole lines that together form one license note, and nothing else."""
+    lines = text.split("\n")
+    keep = [True] * len(lines)
+    for start, line in enumerate(lines):
+        if "This page titled" not in line:
+            continue
+        for end in range(start, min(start + LICENSE_LINES, len(lines))):
+            if not lines[end].strip() and end > start:
+                break  # a blank line ends the note
+            joined = re.sub(r"\s+", " ", " ".join(lines[start:end + 1])).replace("and/ or", "and/or")
+            match = LICENSE_SENTENCE.search(joined)
+            if match:
+                prefix = joined[:match.start()].strip()
+                if prefix:  # keep text that shares the first line
+                    lines[start] = line[:line.find("This page titled")].rstrip()
+                    keep[start] = True
+                    start_drop = start + 1
+                else:
+                    start_drop = start
+                for k in range(start_drop, end + 1):
+                    keep[k] = False
+                break
+    return "\n".join(line for line, kept in zip(lines, keep) if kept)
+
+
 def strip_boilerplate(text: str) -> str:
-    for pattern in (LICENSE_NOTE, LICENSE_LEFTOVER, MEDIA_PLACEHOLDER, PAGE_FOOTER):
+    text = _strip_license_notes(text)
+    for pattern in (MEDIA_PLACEHOLDER, PAGE_FOOTER):
         text = pattern.sub("", text)
     return text
 

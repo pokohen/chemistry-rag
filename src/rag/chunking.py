@@ -80,6 +80,7 @@ def chunk_pages(
     parts: list[tuple[int, str]] = []
     chunks = []
     contents = set() if sections else _contents_runs(pages)
+    following = {} if sections else _following_headings(pages, contents)
     for page in pages:
         if page.number in sections and sections[page.number] != section:
             chunks.extend(_section_chunks(section, parts, size, overlap))
@@ -90,10 +91,16 @@ def chunk_pages(
                 continue  # a table of contents, not content
             heading = section_heading(paragraph)
             # Section numbers only move forward; a smaller number is a table
-            # row, a cross-reference or a list item, so keep it as text.
+            # row, a cross-reference or a list item, so keep it as text. A
+            # heading in another chapter that is soon followed by the next
+            # section of the current chapter ("24.7" between 5.1 and 5.2) is a
+            # cross-reference too; a real chapter change is not interrupted.
             if heading and section.number and heading.number != section.number:
                 new, old = section_number_key(heading.number), section_number_key(section.number)
                 if new is None or (old is not None and new < old):
+                    heading = None
+                elif old is not None and new[0] != old[0] and any(
+                        k[0] == old[0] for k in following.get((page.number, index), [])):
                     heading = None
             # An explicit page map defines the boundaries for that edition.
             if heading and not sections:
@@ -109,6 +116,21 @@ def chunk_pages(
 
 MIN_TOKENS = 120
 CONTENTS_RUN = 3
+LOOKAHEAD = 3
+
+
+def _following_headings(pages: list[Page], contents: set[tuple[int, int]]) -> dict[tuple[int, int], list[tuple[int, ...]]]:
+    """For each heading position, the section numbers of the next few headings."""
+    found: list[tuple[tuple[int, int], tuple[int, ...]]] = []
+    for page in pages:
+        for index, paragraph in enumerate(page.text.split("\n\n")):
+            if (page.number, index) in contents:
+                continue
+            heading = section_heading(paragraph)
+            key = section_number_key(heading.number) if heading else None
+            if key is not None:
+                found.append(((page.number, index), key))
+    return {position: [k for _, k in found[i + 1:i + 1 + LOOKAHEAD]] for i, (position, _) in enumerate(found)}
 
 
 def _contents_runs(pages: list[Page]) -> set[tuple[int, int]]:

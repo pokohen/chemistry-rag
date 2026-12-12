@@ -109,3 +109,54 @@ def test_contents_with_wrapped_titles_is_still_recognised():
               for n in range(1, 5)]
     chunks = chunk_pages(pages, size=500, overlap=0.15)
     assert [chunk.locator["section"] for chunk in chunks if chunk.locator["section"]] == ["7.1", "7.2", "7.3", "7.4"]
+
+
+def test_cross_reference_to_a_distant_chapter_is_not_a_section():
+    pages = [Page(1, "5.1 Chirality\n\n" + " ".join(f"a{i}" for i in range(30)), False),
+             Page(2, "24.7 Amines in nature are discussed later\n\n" + " ".join(f"b{i}" for i in range(30)), False),
+             Page(3, "5.2 Optical Activity\n\n" + " ".join(f"c{i}" for i in range(30)), False)]
+    sections = [c.locator["section"] for c in chunk_pages(pages, size=500, overlap=0.15)]
+    assert "24.7" not in sections and sections[-1] == "5.2"
+
+
+def test_license_note_split_after_and_or_is_removed():
+    from rag.cleanup import strip_boilerplate
+
+    text = ("This page titled 1.2: Coulomb Forces is shared under a CC BY 4.0 license and was authored, remixed, and/or\n"
+            "curated by LibreTexts.\n1.2: Coulomb Forces\nCharges attract.")
+    cleaned = strip_boilerplate(text)
+    assert "license" not in cleaned and "curated" not in cleaned and "Charges attract." in cleaned
+
+
+def test_genuine_chapter_gap_is_kept_and_nearby_cross_reference_is_not():
+    body = lambda tag: " ".join(f"{tag}{i}" for i in range(30))
+    gap = [Page(1, f"0.1 Preface\n\n{body('a')}", False), Page(2, f"3.1 Acids\n\n{body('b')}", False),
+           Page(3, f"4.1 Bases\n\n{body('c')}", False)]
+    assert [c.locator["section"] for c in chunk_pages(gap, 500, 0.15)] == ["0.1", "3.1", "4.1"]
+    ref = [Page(1, f"5.1 Chirality\n\n{body('a')}", False), Page(2, f"7.7 see below\n\n{body('b')}", False),
+           Page(3, f"5.2 Optical Activity\n\n{body('c')}", False), Page(4, f"6.1 Alkyl Halides\n\n{body('d')}", False)]
+    assert [c.locator["section"] for c in chunk_pages(ref, 500, 0.15)] == ["5.1", "5.2", "6.1"]
+
+
+def test_license_removal_keeps_neighbouring_prose():
+    from rag.cleanup import strip_boilerplate
+
+    keep = ("This page titled Laboratory Safety contains required instructions.\nWear goggles.\n\n"
+            "Rules are written and/or\ncurated by faculty.\n"
+            "The figures were authored, remixed, and/or annotated by the instructor.")
+    assert strip_boilerplate(keep) == keep
+    note = ("Before the note.\nThis page titled 1.2: Coulomb Forces is shared under a CC BY 4.0 license and was "
+            "authored, remixed, and/\nor curated by LibreTexts.\nAfter the note.")
+    assert strip_boilerplate(note) == "Before the note.\nAfter the note."
+
+
+def test_figure_credit_and_chapter_summary_do_not_move_the_section():
+    from rag.loaders.pdf import section_heading
+
+    assert section_heading("14.6: Carbocation Rearrangements by Tim Soderberg is licensed CC BY-NC-SA 4.0") is None
+    body = lambda tag: " ".join(f"{tag}{i}" for i in range(30))
+    pages = [Page(1, f"7.12 Evidence\n\n{body('a')}", False),
+             Page(2, f"9.3 see the mechanism there\n\n{body('b')}\n\n7.1 Industrial Preparation\n\n7.2 Unsaturation", False),
+             Page(3, f"8.0 Introduction\n\n{body('c')}\n\n8.1 Halohydrins\n\n{body('d')}", False)]
+    sections = [c.locator["section"] for c in chunk_pages(pages, 500, 0.15)]
+    assert "9.3" not in sections and sections[-2:] == ["8.0", "8.1"]

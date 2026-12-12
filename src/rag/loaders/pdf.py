@@ -56,6 +56,8 @@ def _looks_like_title(title: str) -> bool:
     words = title.split()
     if not words or not 2 <= len(title) <= 100 or "%" in title:
         return False
+    if re.search(r"\blicen[cs]ed?\b", title, re.I):
+        return False  # a figure credit: "14.6: Carbocation Rearrangements by T. Soderberg is licensed …"
     first = words[0]
     # A single letter ("J g-1", "s 122") is a unit in a table row; "E2", "SN1"
     # and "sp3" are fine.

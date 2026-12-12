@@ -16,3 +16,6 @@ web/dist/
 !/eval/reports/2026-12-12T03-26-54.411304+00-00/summary.json
 /eval/reports/**/runs.jsonl
 eval/submission/
+
+# Full LibreTexts books are large; keep them out of Git (see ATTRIBUTION.md)
+samples/libretexts-full/*.pdf
