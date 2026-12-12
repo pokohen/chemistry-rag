@@ -51,7 +51,8 @@ const labels = {
 .chip { display: inline-block; padding: .24rem .65rem; border-radius: 1rem; background: #edf0f4; }
 .ok { background: #e5f4e9; color: #23583a; }
 .check { background: #fff1d4; color: #714500; }
-summary { cursor: pointer; }
+summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+summary.chip { display: inline-flex; min-height: 0; padding-block: 10px; }
 summary.chip::after { content: ' ▾'; }
 details[open] > summary.chip::after { content: ' ▴'; }
 .supported { margin-top: .45rem; }

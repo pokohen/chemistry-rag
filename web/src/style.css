@@ -25,7 +25,7 @@ h3 { font-size: .88rem; }
   height: 66px; padding: 0 32px; border-bottom: 1px solid var(--line);
   display: flex; align-items: center; gap: 16px; background: var(--paper);
 }
-.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 780; font-size: 1.1rem; }
+.brand { display: inline-flex; align-items: center; min-height: 44px; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 780; font-size: 1.1rem; }
 .brand-mark { display: flex; gap: 3px; align-items: flex-end; padding: 8px; border-radius: 9px; background: var(--green); }
 .brand-mark i { width: 3px; height: 13px; background: #eff7de; border-radius: 1px; }
 .brand-mark i:nth-child(2) { height: 10px; }
@@ -47,7 +47,7 @@ h3 { font-size: .88rem; }
 .panel-section { padding: 18px; }
 .panel-section + .panel-section { border-top: 1px solid var(--line); }
 .section-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 13px; }
-.section-heading span, .chat-heading > button { color: var(--muted); font-size: .76rem; }
+.chat-heading > button { color: var(--muted); font-size: .76rem; }
 .dropzone {
   position: relative; display: grid; justify-items: center; gap: 6px; padding: 15px 6px;
   text-align: center; border: 1px dashed #9fb8a9; border-radius: 9px; background: #f4f8f0; cursor: pointer;
@@ -61,14 +61,15 @@ h3 { font-size: .88rem; }
 .upload-progress { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: .75rem; }
 progress { max-width: 75%; accent-color: var(--green); }
 .doc-list { margin-top: 12px; }
-.doc-list > summary { display: flex; align-items: center; cursor: pointer; font-weight: 700; font-size: .8rem; padding: 6px 0; list-style: none; }
+.doc-list > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-weight: 700; font-size: .8rem; list-style: none; }
+.doc-items { max-height: min(48vh, 440px); overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
 .doc-list > summary span { margin-left: auto; color: var(--muted); font-weight: 500; font-size: .74rem; }
 .doc-list > summary::before, .document > summary::before { content: "▸"; color: var(--muted); margin-right: 6px; transition: transform .15s; display: inline-block; }
 .doc-list[open] > summary::before, .document[open] > summary::before { transform: rotate(90deg); }
 .doc-list > summary::-webkit-details-marker, .document > summary::-webkit-details-marker { display: none; }
 .document { border-bottom: 1px solid var(--line); }
 .document:last-child { border-bottom: 0; }
-.document > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 9px 0; list-style: none; font-size: .78rem; }
+.document > summary { display: flex; align-items: center; min-height: 44px; gap: 6px; cursor: pointer; padding: 6px 0; list-style: none; font-size: .78rem; }
 .document > summary .document-title { flex: 1; min-width: 0; }
 .document > summary:focus-visible, .doc-list > summary:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 4px; }
 .doc-body { padding: 0 0 10px 14px; }
@@ -78,7 +79,7 @@ progress { max-width: 75%; accent-color: var(--green); }
 .badge { background: var(--soft); color: var(--green); border-radius: 20px; padding: 3px 6px; white-space: nowrap; }
 .badge.indexing { background: #f8ecce; color: #775821; }
 .badge.error { background: #faeae4; color: #913d2b; }
-.quiet { border: 0; background: transparent; color: var(--muted); border-radius: 5px; padding: 4px 6px; }
+.quiet { border: 0; background: transparent; color: var(--muted); border-radius: 5px; padding: 4px 8px; min-height: 44px; }
 .quiet:hover, .quiet[aria-pressed="true"] { background: var(--soft); color: var(--green); }
 .delete { margin-left: auto; }
 .confirmation { margin-top: 8px; display: flex; align-items: center; gap: 3px; flex-wrap: wrap; font-size: .71rem; }
@@ -115,6 +116,8 @@ select { color: var(--ink); background: var(--paper); padding: 3px 6px; border: 
 .exchange:last-child { border-bottom: 0; }
 .question { background: var(--soft); border-radius: 12px 12px 3px 12px; padding: 11px 15px; width: fit-content; max-width: 94%; margin: 0 0 20px auto; font-weight: 650; font-size: .88rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .answer-heading { display: flex; align-items: center; gap: 8px; font-size: .88rem; margin-bottom: 10px; }
+.reused-note { margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: var(--soft); color: var(--green); font-size: .78rem; line-height: 1.5; }
+.duplicate-card a { display: inline-flex; align-items: center; min-height: 44px; }
 .duplicate-card { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; font-size: .82rem; }
 .answer-highlight { outline: 2px solid var(--green); outline-offset: 5px; border-radius: 4px; }
 .answer-icon { width: 25px; height: 25px; border-radius: 6px; }
@@ -140,7 +143,7 @@ select { color: var(--ink); background: var(--paper); padding: 3px 6px; border: 
 .compose-controls > span { color: var(--muted); font-size: .71rem; }
 kbd { font: inherit; font-weight: 700; color: #435f52; }
 .key-divider { padding: 0 4px; }
-.primary { border: 0; border-radius: 8px; color: white; background: var(--green); font-weight: 700; padding: 8px 12px; font-size: .83rem; white-space: nowrap; }
+.primary { border: 0; border-radius: 8px; color: white; background: var(--green); font-weight: 700; padding: 8px 14px; min-height: 44px; font-size: .83rem; white-space: nowrap; }
 .primary:enabled:hover { background: #114538; }
 
 .source-tabs { display: flex; position: sticky; top: 0; z-index: 1; background: var(--paper); min-height: 53px; padding: 0 15px; gap: 12px; border-bottom: 1px solid var(--line); }
@@ -174,6 +177,7 @@ blockquote { border-left: 2px solid #abc1ae; padding-left: 8px; font-size: .77re
 
 @media (max-width: 899px) {
   .workspace { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .chat { order: 1; } .sources { order: 2; } .library { order: 3; }
   .chat { min-height: 65vh; }
   .conversation { max-height: 62vh; }
   .source-tabs { position: static; }
