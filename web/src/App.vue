@@ -35,15 +35,22 @@ const exchanges = ref<Exchange[]>([])
 const selected = ref<number>()
 const focused = ref<number>()
 const focusTick = ref(0)
+// Wide screens show the related pages in a side rail instead of under each answer.
+const wideQuery = window.matchMedia('(min-width: 1200px)')
+const wide = ref(wideQuery.matches)
+const onWide = (event: MediaQueryListEvent) => { wide.value = event.matches }
 const highlightedAnswer = ref<number>()
 const lightbox = ref<InstanceType<typeof PageLightbox>>()
 const controller = ref<AbortController>()
 
 const byId = (id?: number) => exchanges.value.find(entry => entry.id === id)
 const original = (entry: Exchange) => byId(entry.duplicateOf) ?? entry
+// The rail follows the answer last asked or whose footnote was clicked.
+const railEntry = computed(() => byId(selected.value) ?? exchanges.value.at(-1))
 
 onMounted(() => {
   window.addEventListener('pagehide', resetConversation)
+  wideQuery.addEventListener('change', onWide)
   fetch('/api/health').then(response => response.json()).then(data => {
     credentials.value = data.credentials
     // Start from the server's configured defaults (config.yaml), unless the
@@ -59,6 +66,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('pagehide', resetConversation)
+  wideQuery.removeEventListener('change', onWide)
   controller.value?.abort()
 })
 
@@ -153,8 +161,8 @@ async function followCitation(event: MouseEvent, id: number) {
   const index = byId(id)?.citations.find(cite => cite.number === focused.value)?.document_index
   if (index === undefined) return
   await nextTick()  // the list may have expanded to show it
-  const row = document.getElementById(`result-${id}-${index}`)
-  row?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  const row = document.getElementById(`result-${wide.value ? 'rail' : 'inline'}-${id}-${index}`)
+  row?.scrollIntoView({ block: wide.value ? 'nearest' : 'center', behavior: 'smooth' })
   row?.focus({ preventScroll: true })
 }
 
@@ -203,7 +211,7 @@ async function followCitation(event: MouseEvent, id: number) {
         <AnswerCard v-else :entry="entry" :active="!!controller && entry.id === exchanges.length"
           :highlighted="highlightedAnswer === entry.id"
           @open="page => lightbox?.open(page)" @citation="followCitation($event, entry.id)" />
-        <ResultList :entry="original(entry)" :question="entry.question" :list-id="entry.id"
+        <ResultList v-if="!wide" :entry="original(entry)" :question="entry.question" :list-id="entry.id" variant="inline"
           :focused="selected === entry.id ? focused : undefined"
           :focus-tick="selected === entry.id ? focusTick : undefined" @open="page => lightbox?.open(page)" />
         <details class="debug">
@@ -216,6 +224,11 @@ async function followCitation(event: MouseEvent, id: number) {
           @submit="submit(followup)" @stop="controller?.abort()" />
       </div>
     </section>
+    <aside v-if="wide && railEntry" class="related-rail" aria-label="관련 페이지">
+      <ResultList :key="railEntry.id" :entry="original(railEntry)" :question="railEntry.question" :list-id="railEntry.id"
+        variant="rail" :focused="selected === railEntry.id ? focused : undefined"
+        :focus-tick="selected === railEntry.id ? focusTick : undefined" @open="page => lightbox?.open(page)" />
+    </aside>
   </main>
 
   <OverlayPanel ref="drawer" label="문서" variant="drawer">

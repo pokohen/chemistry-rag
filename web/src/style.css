@@ -5,7 +5,7 @@
   font-synthesis: none;
   --paper: #fff;
   --answer-ground: #f5f9f3;
-  --column: 860px;
+  --column: 760px;
   --gutter: clamp(14px, 3vw, 38px);
   --results-left: clamp(14px, 5vw, 104px);
   --ink: #152d29;
@@ -230,6 +230,27 @@ blockquote { border-left: 2px solid #abc1ae; padding-left: 8px; font-size: .77re
 .related li.focused { background: var(--soft); border-radius: 12px; box-shadow: 0 0 0 2px var(--green); }
 .related li.focused .result-row { padding-inline: 10px; }
 .related li:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.related-rail { display: none; }
+@media (min-width: 1200px) {
+  .results-layout { grid-template-columns: minmax(0, var(--column)) minmax(300px, 400px); align-items: start; }
+  .related-rail {
+    display: block; position: sticky; top: 100px; max-height: calc(100dvh - 120px); overflow: auto;
+    min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper);
+    padding: 0 16px 8px; overscroll-behavior: contain;
+  }
+  .related.rail { margin-top: 0; }
+  .related.rail h3 { position: sticky; top: 0; z-index: 1; background: var(--paper); margin: 0; padding: 14px 0 4px; }
+  .rail-question { margin: 0 0 6px; color: var(--muted); font-size: .78rem; line-height: 1.45; overflow-wrap: anywhere; }
+  .related.rail .result-title { font-size: .92rem; }
+  .related.rail .result-image { width: 44px; }
+  .related.rail .result-snippet { -webkit-line-clamp: 2; font-size: .82rem; }
+  .related.rail .cited-quote { font-size: .8rem; }
+  .related.rail li { scroll-margin: 60px 0 12px; }
+  .related.rail .viewed-line { gap: 4px; }
+  .related.rail .viewed-chip { min-height: 32px; padding: 3px 10px; font-size: .72rem; }
+  /* keep the follow-up box inside the answer column, clear of the rail */
+  .followup { width: min(var(--column), calc(100% - 2 * var(--results-left) - 430px)); }
+}
 .overlay {
   border: 0; padding: 0; background: var(--paper); color: var(--ink);
   box-shadow: 0 14px 54px #152d2930; max-width: calc(100% - 12px);

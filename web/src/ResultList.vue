@@ -13,7 +13,11 @@ const props = defineProps<{
   focused?: number
   /** Changes on every footnote click, so clicking the same one again still works. */
   focusTick?: number
+  /** "rail": the side column on wide screens (shows every result); "inline": under the answer. */
+  variant?: 'rail' | 'inline'
 }>()
+const prefix = computed(() => `result-${props.variant ?? 'inline'}-${props.listId}`)
+const visible = computed(() => props.variant === 'rail' || expanded.value ? results.value : results.value.slice(0, 4))
 const emit = defineEmits<{ open: [page: Page] }>()
 const expanded = ref(false)
 const terms = computed(() => {
@@ -71,8 +75,9 @@ watch(() => [props.focused, props.focusTick], () => {
 </script>
 
 <template>
-  <section v-if="results.length" class="related" aria-label="관련 페이지">
+  <section v-if="results.length" class="related" :class="variant" aria-label="관련 페이지">
     <h3>관련 페이지</h3>
+    <p v-if="variant === 'rail'" class="rail-question">{{ question }}</p>
     <p v-if="entry.pages.length" class="viewed-line">
       Claude가 본 페이지:
       <button v-for="(viewed, n) in entry.pages" :key="n" class="viewed-chip" @click="emit('open', viewed)">
@@ -80,12 +85,12 @@ watch(() => [props.focused, props.focusTick], () => {
       </button>
     </p>
     <ul>
-      <li v-for="{ hit, page, pages, cited, snippet: parts, index } in results.slice(0, expanded ? undefined : 4)" :key="hit.chunk_id"
-        :id="`result-${listId}-${index}`" tabindex="-1" :aria-label="`${label(hit)} p${(cited[0] ?? page).page}`"
+      <li v-for="{ hit, page, pages, cited, snippet: parts, index } in visible" :key="hit.chunk_id"
+        :id="`${prefix}-${index}`" tabindex="-1" :aria-label="`${label(hit)} p${(cited[0] ?? page).page}`"
         :class="{ focused: focused !== undefined && cited.some(cite => cite.number === focused) }">
         <button class="result-row" :aria-label="`${label(hit)} p${(cited[0] ?? page).page}`"
-          :aria-describedby="`result-body-${listId}-${index}`" @click="emit('open', cited[0] ?? page)">
-          <span :id="`result-body-${listId}-${index}`" class="result-copy">
+          :aria-describedby="`${prefix}-body-${index}`" @click="emit('open', cited[0] ?? page)">
+          <span :id="`${prefix}-body-${index}`" class="result-copy">
             <strong class="result-title">{{ label(hit) }}</strong>
             <span class="result-meta">
               p{{ pages[0] }}<template v-if="pages[1] !== pages[0]">–{{ pages[1] }}</template>
@@ -106,7 +111,7 @@ watch(() => [props.focused, props.focusTick], () => {
         </button>
       </li>
     </ul>
-    <button v-if="results.length > 4" class="quiet" :aria-expanded="expanded" @click="expanded = !expanded">
+    <button v-if="variant !== 'rail' && results.length > 4" class="quiet" :aria-expanded="expanded" @click="expanded = !expanded">
       {{ expanded ? '관련 페이지 접기' : '관련 페이지 더 보기' }}
     </button>
   </section>
