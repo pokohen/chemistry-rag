@@ -244,7 +244,7 @@ figcaption {{ font-size: 8pt; color: #5d6f66; }}
 <h1>유기화학 PDF 질의응답 에이전트<br><span style="font-size:15pt;color:#2f6b52">예시 답변과 출처</span></h1>
 <p class="lead">유기화학 교재 PDF에 한국어로 질문하면, 관련 쪽을 찾아 근거를 인용해 답하는 RAG 에이전트입니다. 그림이 필요한 질문에서는 Claude가 스스로 필요한 페이지 그림을 요청해 읽고, 답이 끝나면 별도 모델이 주장마다 근거를 다시 확인합니다.</p>
 <h3>프로토타입 링크</h3>
-<div class="link">{e(share) if share else "https://chemistry.manabu-labs.com"}<br><small>링크로 열면 30일간 로그인이 유지됩니다. 검색엔진에는 노출되지 않도록 막혀 있습니다.</small></div>
+<div class="link">{e(share) if share else "https://chemistry.manabu-labs.com"}<br><small>링크로 열면 120일간 로그인이 유지됩니다. 검색엔진에는 노출되지 않도록 막혀 있습니다.</small></div>
 <h3>사용 방법</h3>
 <ol><li>가운데 예시 질문을 누르거나 직접 질문을 입력합니다.</li>
 <li>답변의 <b>[1]</b> 각주를 누르면 오른쪽에 교재 원문과 해당 페이지 그림이 열립니다.</li>
