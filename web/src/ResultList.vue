@@ -71,12 +71,14 @@ watch(() => [props.focused, props.focusTick], () => {
   const number = props.focused
   const position = results.value.findIndex(result => result.cited.some(cite => cite.number === number))
   if (position >= 4) expanded.value = true
-}, { flush: 'sync' })
+}, { flush: 'sync', immediate: true })
 </script>
 
 <template>
-  <section v-if="results.length" class="related" :class="variant" aria-label="관련 페이지">
-    <h3>관련 페이지</h3>
+  <section v-if="results.length" class="related" :class="variant"
+    :aria-label="variant === 'rail' ? undefined : '관련 페이지'">
+    <h2 v-if="variant === 'rail'" id="rail-heading">관련 페이지</h2>
+    <h3 v-else>관련 페이지</h3>
     <p v-if="variant === 'rail'" class="rail-question">{{ question }}</p>
     <p v-if="entry.pages.length" class="viewed-line">
       Claude가 본 페이지:

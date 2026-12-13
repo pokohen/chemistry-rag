@@ -239,7 +239,7 @@ blockquote { border-left: 2px solid #abc1ae; padding-left: 8px; font-size: .77re
     padding: 0 16px 8px; overscroll-behavior: contain;
   }
   .related.rail { margin-top: 0; }
-  .related.rail h3 { position: sticky; top: 0; z-index: 1; background: var(--paper); margin: 0; padding: 14px 0 4px; }
+  .related.rail h2 { font-size: 1rem; position: sticky; top: 0; z-index: 1; background: var(--paper); margin: 0; padding: 14px 0 4px; }
   .rail-question { margin: 0 0 6px; color: var(--muted); font-size: .78rem; line-height: 1.45; overflow-wrap: anywhere; }
   .related.rail .result-title { font-size: .92rem; }
   .related.rail .result-image { width: 44px; }

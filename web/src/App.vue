@@ -38,7 +38,12 @@ const focusTick = ref(0)
 // Wide screens show the related pages in a side rail instead of under each answer.
 const wideQuery = window.matchMedia('(min-width: 1200px)')
 const wide = ref(wideQuery.matches)
-const onWide = (event: MediaQueryListEvent) => { wide.value = event.matches }
+async function onWide(event: MediaQueryListEvent) {
+  // Move the highlighted citation (and focus, if it was there) to the other layout.
+  const hadFocus = !!(document.activeElement as HTMLElement | null)?.closest('.related li')
+  wide.value = event.matches
+  if (selected.value !== undefined && focused.value !== undefined) await revealCitation(selected.value, hadFocus)
+}
 const highlightedAnswer = ref<number>()
 const lightbox = ref<InstanceType<typeof PageLightbox>>()
 const controller = ref<AbortController>()
@@ -157,13 +162,28 @@ async function followCitation(event: MouseEvent, id: number) {
   selectAnswer(id)
   focused.value = Number(match[1])
   focusTick.value += 1
-  // The footnote's evidence is the related-page result it was cited from.
+  await revealCitation(id, true)
+}
+
+// Show the related-page result the focused footnote was cited from.
+async function revealCitation(id: number, moveFocus: boolean) {
   const index = byId(id)?.citations.find(cite => cite.number === focused.value)?.document_index
   if (index === undefined) return
-  await nextTick()  // the list may have expanded to show it
+  await nextTick()  // the list may have mounted or expanded to show it
   const row = document.getElementById(`result-${wide.value ? 'rail' : 'inline'}-${id}-${index}`)
-  row?.scrollIntoView({ block: wide.value ? 'nearest' : 'center', behavior: 'smooth' })
-  row?.focus({ preventScroll: true })
+  if (!row) return
+  const rail = wide.value ? row.closest<HTMLElement>('.related-rail') : null
+  if (rail) {
+    // Scroll only the rail, so the answer being read stays where it is.
+    const box = rail.getBoundingClientRect(), target = row.getBoundingClientRect()
+    const header = rail.querySelector<HTMLElement>('.related.rail > h2')?.offsetHeight ?? 0
+    if (target.top < box.top + header || target.bottom > box.bottom) {
+      rail.scrollTo({ top: rail.scrollTop + target.top - box.top - header - 8, behavior: 'smooth' })
+    }
+  } else {
+    row.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }
+  if (moveFocus) row.focus({ preventScroll: true })
 }
 
 </script>
@@ -224,7 +244,7 @@ async function followCitation(event: MouseEvent, id: number) {
           @submit="submit(followup)" @stop="controller?.abort()" />
       </div>
     </section>
-    <aside v-if="wide && railEntry" class="related-rail" aria-label="관련 페이지">
+    <aside v-if="wide && railEntry && original(railEntry).hits.length" class="related-rail" aria-labelledby="rail-heading">
       <ResultList :key="railEntry.id" :entry="original(railEntry)" :question="railEntry.question" :list-id="railEntry.id"
         variant="rail" :focused="selected === railEntry.id ? focused : undefined"
         :focus-tick="selected === railEntry.id ? focusTick : undefined" @open="page => lightbox?.open(page)" />
