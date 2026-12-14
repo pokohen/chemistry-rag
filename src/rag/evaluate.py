@@ -155,16 +155,19 @@ def evaluate_pair(client, config, vectors, item, mode):
             for event in answer_events(conn, replace(config, image_mode=mode), vectors,
                                        item["question"], client=client):
                 kind, data = event["type"], event["data"]
-                if kind == "attempt":  # the graph answered again: keep only the final attempt's text
+                if kind == "attempt":  # the graph answered again: keep only the final attempt's output
                     answer_by_turn.clear()
-                    row["attempts"] = data["attempt"]
+                    row.update(attempts=data["attempt"], citations=[], pages=[], verification={})
                 elif kind == "text":
                     answer_by_turn.setdefault(data["turn"], []).append(data["delta"])
                     row.setdefault("ttft", perf_counter() - start)
                 elif kind == "usage":
                     row["usage"]["answer"] = {key: data[key] for key in USAGE_FIELDS}
                     if "stages" in data:  # every attempt's answer and check (the graph's totals)
-                        row["usage"]["verification"] = data["stages"].get("verify", {})
+                        stages = data["stages"]
+                        row["usage"]["verification"] = stages.get("verify", {})
+                        row["usage"]["retrieval"] = add_usage(dict(stages.get("translate", {})),
+                                                              stages.get("rerank"))
                         row["evaluations"] = data.get("evaluations", [])
                     row["turns"] = data["turns"]
                     row["answer_time"] = data["elapsed"]
@@ -181,8 +184,9 @@ def evaluate_pair(client, config, vectors, item, mode):
         row["error"] = api_error(exc)
     row["total_time"] = perf_counter() - start
     if answer_by_turn:
-        final_turn = row["turns"] or max(answer_by_turn)
-        row["answer"] = "".join(answer_by_turn.get(final_turn, []))
+        # Turns restart at 1 in each attempt, while usage["turns"] sums all attempts:
+        # the final text is the last turn written after the last retry.
+        row["answer"] = "".join(answer_by_turn[max(answer_by_turn)])
     if row["verification"].get("status") == "error":
         row["error"] = row["verification"]["message"]
     if "error" not in row:
@@ -201,8 +205,9 @@ def api_error(exc):
     return f"Claude HTTP {exc.status_code}" if isinstance(exc, anthropic.APIStatusError) else type(exc).__name__
 
 
-def row_cost(row, stages=("answer", "verification", "judge")):
-    return sum(usage_cost(ANSWER_MODEL if stage == "answer" else JUDGE_MODEL, row["usage"][stage])
+def row_cost(row, stages=("retrieval", "answer", "verification", "judge")):
+    # translate and rerank (the "retrieval" stage) run on the judge's model
+    return sum(usage_cost(ANSWER_MODEL if stage == "answer" else JUDGE_MODEL, row["usage"].get(stage))
                for stage in stages)
 
 
@@ -239,7 +244,8 @@ def run_evaluation(args):
         raise ValueError("The local evaluation index is missing.")
     items = [item for item in golden if item["id"] in ids][:args.limit]
     settings = {key: getattr(config, key) for key in
-                ("final_k", "bm25_k", "vec_k", "image_pages", "verify", "retrieval_mode", "embed_model")}
+                ("final_k", "bm25_k", "vec_k", "image_pages", "verify", "retrieval_mode", "embed_model",
+                 "rerank_candidates", "max_retries")}
     work = {"ids": [item["id"] for item in items], "modes": modes, "no_answer": no_answer,
             "config": settings, "index": str(config.db_path.resolve())}
     timestamp = datetime.now(timezone.utc).isoformat(timespec="microseconds")

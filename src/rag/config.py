@@ -1,3 +1,4 @@
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -39,10 +40,16 @@ class Config:
             raise ValueError("retrieval_mode must be basic, translate or rerank.")
         if not 1 <= int(values.get("final_k", 6)) <= 20:
             raise ValueError("final_k must be between 1 and 20.")
-        if not 0 <= int(values.get("max_retries", 1)) <= 2:
-            raise ValueError("max_retries must be between 0 and 2.")
-        if float(values.get("daily_budget_usd", 10.0)) < 0:
-            raise ValueError("daily_budget_usd must be 0 (no limit) or more.")
+        retries = values.get("max_retries", 1)
+        if isinstance(retries, bool) or not isinstance(retries, int) or not 0 <= retries <= 2:
+            raise ValueError("max_retries must be a whole number from 0 to 2.")
+        try:
+            budget = float(values.get("daily_budget_usd", 10.0))
+        except (TypeError, ValueError):
+            raise ValueError("daily_budget_usd must be a number.") from None
+        if not math.isfinite(budget) or budget < 0:
+            raise ValueError("daily_budget_usd must be 0 (no limit) or a positive number.")
+        values["daily_budget_usd"] = budget
         if not 1 <= int(values.get("rerank_candidates", 30)) <= 60:
             raise ValueError("rerank_candidates must be between 1 and 60 (the reranked pool size).")
         for name in ("images", "verify"):

@@ -1,7 +1,9 @@
 import MarkdownIt from 'markdown-it'
 import type { Citation } from './api'
 
-const markdown = new MarkdownIt({ html: false })
+// No raw HTML, and no images: an answer (or a logged one reopened later) must not
+// make the browser fetch an outside URL.
+const markdown = new MarkdownIt({ html: false }).disable('image')
 
 /**
  * Render an answer as HTML with clickable [n] footnotes.

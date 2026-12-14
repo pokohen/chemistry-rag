@@ -38,6 +38,21 @@ def test_record_list_detail_and_summary(tmp_path):
     assert day["cost_usd"] == 0.25 and day["avg_scores"]["completeness"] == 4 and day["avg_elapsed"] == 10
 
 
+def test_score_shown_only_for_the_kept_answer(tmp_path):
+    path = tmp_path / "logs.db"
+    failed_check = [evaluation(1, "check", 2), {"attempt": 2, "status": "error"}]
+    qalog.record(path, {"question": "q", "status": "done", "attempts": 2, "evaluations": failed_check})
+    (item,) = qalog.list_entries(path)
+    assert item["evaluation"] is None
+    assert qalog.summary(path)[0]["evaluated"] == 0
+
+
+def test_partial_usage_is_marked(tmp_path):
+    path = tmp_path / "logs.db"
+    qalog.record(path, {"question": "q", "status": "cancelled", "cost_usd": .07, "partial": True})
+    assert qalog.list_entries(path)[0]["partial"] == 1 and qalog.day_cost(path) == .07
+
+
 def test_missing_log_file_reads_as_empty(tmp_path):
     path = tmp_path / "none.db"
     assert qalog.list_entries(path) == [] and qalog.summary(path) == [] and qalog.day_cost(path) == 0

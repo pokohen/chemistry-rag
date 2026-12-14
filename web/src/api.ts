@@ -93,6 +93,7 @@ export interface Usage {
   /** How many times the answer was written (2 when the evaluation asked for a retry). */
   attempts?: number
   cost_usd?: number
+  partial?: boolean
   stages?: Record<string, Partial<TokenUsage>>
   evaluations?: EvaluationSummary[]
   settings?: AnswerSettings | null
@@ -208,6 +209,8 @@ export interface LogItem {
   message: string | null
   attempts: number
   cost_usd: number
+  /** 1 when a stopped or failed call's tokens are unknown (the cost is a lower bound). */
+  partial: number
   elapsed: number | null
   ttft: number | null
   settings: Partial<AnswerSettings>

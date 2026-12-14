@@ -111,3 +111,34 @@ def test_report_from_runs_jsonl(tmp_path):
     summary = json.loads((tmp_path / "summary.json").read_text())
     assert summary["matrix"]["t01"]["tool"] == "correct"
     assert summary["total_api_cost"] == .01
+
+
+def test_evaluator_grades_the_final_attempt_and_prices_every_stage(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    import rag.evaluate as evaluate
+    from rag.config import Config
+
+    def events(*args, **kwargs):
+        for attempt in (1, 2, 3):
+            if attempt > 1:
+                yield {"type": "attempt", "data": {"attempt": attempt, "flagged": []}}
+            yield {"type": "citations", "data": [{"number": attempt}]}
+            yield {"type": "text", "data": {"delta": f"answer {attempt}", "turn": 1}}
+        stage = {"input_tokens": 1_000_000}
+        yield {"type": "usage", "data": {
+            "input_tokens": 1_000_000, "output_tokens": 0, "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 0, "turns": 3, "elapsed": 1,
+            "stages": {"translate": stage, "rerank": stage, "answer": stage, "verify": stage}}}
+        yield {"type": "done", "data": {}}
+
+    graded = []
+    monkeypatch.setattr(evaluate, "answer_events", events)
+    monkeypatch.setattr(evaluate, "open_db", lambda *args: nullcontext())
+    monkeypatch.setattr(evaluate, "closing", lambda value: value)
+    monkeypatch.setattr(evaluate, "judge", lambda client, item, answer: (graded.append(answer), (None, {}))[1])
+    vectors = type("V", (), {"model": "fake", "dim": 1024})()
+    config = Config(500, .15, 72, "fake", 1024, tmp_path / "rag.db", tmp_path)
+    row = evaluate.evaluate_pair(None, config, vectors, {"id": "t1", "type": "text", "question": "q"}, "off")
+    assert graded == ["answer 3"] and row["citations"] == [{"number": 3}] and row["attempts"] == 3
+    # translate + rerank + verify at the judge's $2 input price, the answer at $4
+    assert evaluate.row_cost(row) == pytest.approx(2 + 2 + 4 + 2)

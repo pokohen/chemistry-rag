@@ -7,7 +7,7 @@ function close() { dialog.value?.close() }
 function trapFocus(event: KeyboardEvent) {
   if (event.key !== 'Tab' || !dialog.value) return
   const controls = Array.from(dialog.value.querySelectorAll<HTMLElement>(
-    'button:enabled, input:enabled, select:enabled, summary, a[href]',
+    'button:enabled, input:enabled, select:enabled, summary, a[href], [tabindex="0"]',
   )).filter(control => control.checkVisibility())
   const first = controls[0]
   const last = controls.at(-1)

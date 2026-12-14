@@ -11,6 +11,7 @@ import unicodedata
 from contextlib import asynccontextmanager, closing
 from dataclasses import asdict, replace
 from pathlib import Path
+from datetime import datetime, timezone
 from threading import Event, Lock, Thread
 from time import perf_counter
 from typing import Literal
@@ -29,12 +30,18 @@ from rag.embed import BgeM3Embedder, Embedder
 from rag.generate import REFUSAL_MESSAGE, answer_events, claude_client
 from rag.ingest import ingest_pdf
 from rag import qalog
+from rag.graph import new_ledger
+from rag.pricing import stage_cost
 from rag.retrieve import display_name, retrieve
 
 
 MAX_UPLOAD = 50 * 1024 * 1024
 HISTORY_LIMIT = 8_000
 ANSWER_LIMIT = 1_200
+# Held against the daily budget while a question is being answered (a typical answer
+# costs $0.15-0.35), so concurrent questions cannot all pass a nearly spent budget.
+# The limit is soft: one answer that costs more than this can still go past it.
+BUDGET_RESERVE_USD = 0.5
 ImageMode = Literal["off", "auto", "tool"]
 LOG = logging.getLogger("rag.api")
 
@@ -140,6 +147,17 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
     encoder = SharedEmbedder(embedder or BgeM3Embedder(config.embed_model))
     uploads = (config.data_dir / "uploads").resolve()
     log_path = config.data_dir / "logs.db"
+    budget_lock = Lock()
+    reservations: dict[int, tuple[str, float]] = {}  # request id -> (Korean day, held amount)
+
+    def admit(token: int, day: str, budget: float) -> bool:
+        """Check the day's spend plus answers in progress, and hold a share for this one."""
+        with budget_lock:
+            held = sum(amount for held_day, amount in reservations.values() if held_day == day)
+            if qalog.day_cost(log_path, day) + held >= budget:
+                return False
+            reservations[token] = (day, BUDGET_RESERVE_USD)
+            return True
     dist = (config.data_dir.parent / "web" / "dist").resolve()
 
     def connect():
@@ -243,6 +261,9 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                     loop.call_soon_threadsafe(queue.put_nowait, event)
 
             started = perf_counter()
+            asked_at = datetime.now(timezone.utc)
+            day = qalog.today(asked_at)
+            ledger = new_ledger()
             entry = {"question": question, "settings": settings.model_dump(), "status": "cancelled",
                      "retrieval": {"mode": options.retrieval_mode}}
             answer_turn = {"turn": None, "parts": []}
@@ -259,6 +280,7 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                 if kind == "attempt":
                     answer_turn.update(turn=None, parts=[])
                 elif kind == "text":
+                    entry.setdefault("ttft", perf_counter() - started)  # what the user waited
                     if answer_turn["turn"] != data["turn"]:
                         answer_turn.update(turn=data["turn"], parts=[])
                     answer_turn["parts"].append(data["delta"])
@@ -270,9 +292,7 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                 elif kind == "retrieval" and data.get("status") == "done":
                     entry["retrieval"].update(english=data.get("english", ""), fallbacks=data.get("fallbacks", []))
                 elif kind == "usage":
-                    entry.update(attempts=data.get("attempts", 0), cost_usd=data.get("cost_usd", 0.0),
-                                 stages=data.get("stages", {}), evaluations=data.get("evaluations", []),
-                                 ttft=data.get("time_to_first_token"))
+                    entry["evaluations"] = data.get("evaluations", [])
                 elif kind == "duplicate":
                     entry["status"] = "duplicate"
                 elif kind == "done" and entry["status"] != "duplicate":
@@ -281,17 +301,20 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                     entry.update(status=kind, message=data.get("message"))
 
             def save_log():
-                entry["answer"] = "".join(answer_turn["parts"])
-                entry["elapsed"] = perf_counter() - started
+                # Cost comes from the ledger, which every completed Claude call updates,
+                # so a stopped or failed request is still charged for what it used.
+                entry.update(answer="".join(answer_turn["parts"]), elapsed=perf_counter() - started,
+                             stages=ledger["stages"], cost_usd=stage_cost(ledger["stages"]),
+                             attempts=ledger["attempts"], partial=ledger["partial"])
                 try:
-                    qalog.record(log_path, entry)
+                    qalog.record(log_path, entry, now=asked_at)
                 except Exception:
                     LOG.exception("Could not write the question log")
 
             def produce():
                 try:
                     budget = options.daily_budget_usd
-                    if budget and qalog.day_cost(log_path) >= budget:
+                    if budget and not admit(id(entry), day, budget):
                         emit({"type": "error", "data": {
                             "message": f"오늘 사용 한도(${budget:g})에 도달했어요. 내일 다시 질문해 주세요."}})
                         entry["status"] = "budget"  # not a failure of the answer pipeline
@@ -317,7 +340,7 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                             return
                     context = {"history": [(item.question, item.answer) for _, item in history]} if history else {}
                     with connect() as conn, closing(
-                        answer_events(conn, options, encoder, question, cancelled, **context)
+                        answer_events(conn, options, encoder, question, cancelled, ledger=ledger, **context)
                     ) as stream:
                         for event in stream:
                             if cancelled.is_set():
@@ -343,6 +366,8 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                     emit({"type": "error", "data": {"message": "응답 생성에 실패했습니다."}})
                 finally:
                     save_log()
+                    with budget_lock:  # the recorded cost now counts instead of the hold
+                        reservations.pop(id(entry), None)
                     publish(None)
 
             Thread(target=produce, name="rag-answer", daemon=True).start()
@@ -362,7 +387,7 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.get("/api/logs")
-    def logs(limit: int = Query(30, ge=1, le=200), before: int | None = Query(None, ge=1)):
+    def logs(limit: int = Query(30, ge=1, le=200), before: int | None = Query(None, ge=1, le=2**63 - 1)):
         budget = config.daily_budget_usd
         return {"items": qalog.list_entries(log_path, limit, before),
                 "budget": {"day": qalog.today(), "spent": qalog.day_cost(log_path), "limit": budget}}

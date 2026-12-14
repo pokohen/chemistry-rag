@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { renderAnswer } from './citations'
 import { fetchLogEntry, fetchLogs, fetchLogSummary } from './api'
 import type { EvaluationSummary, LogDay, LogDetail, LogItem, LogPage } from './api'
@@ -12,6 +12,7 @@ const loading = ref(false)
 const error = ref('')
 const openId = ref<number>()
 const details = ref<Record<number, LogDetail>>({})
+const detailErrors = ref<Record<number, string>>({})
 
 const statusLabel: Record<LogItem['status'], string> = {
   done: '답변', error: '오류', refusal: '거절', cancelled: '중지', duplicate: '재사용', budget: '한도 초과',
@@ -52,6 +53,12 @@ async function loadMore() {
     const page = await fetchLogs(last.id)
     items.value.push(...page.items)
     more.value = page.items.length === 30
+    // The "more" button may disappear: move focus to the first row just added.
+    const first = page.items[0]
+    if (first) {
+      await nextTick()
+      document.getElementById(`log-row-${first.id}`)?.focus()
+    }
   } catch (exc) {
     error.value = (exc as Error).message
   } finally {
@@ -61,11 +68,15 @@ async function loadMore() {
 
 async function toggle(id: number) {
   openId.value = openId.value === id ? undefined : id
-  if (openId.value === undefined || details.value[id]) return
+  if (openId.value !== undefined && !details.value[id]) await loadDetail(id)
+}
+
+async function loadDetail(id: number) {
+  delete detailErrors.value[id]
   try {
     details.value[id] = await fetchLogEntry(id)
   } catch (exc) {
-    error.value = (exc as Error).message
+    detailErrors.value[id] = (exc as Error).message
   }
 }
 
@@ -97,7 +108,7 @@ defineExpose({ load })
     </div>
 
     <h3>날짜별 요약 <small>(최근 14일)</small></h3>
-    <div v-if="days.length" class="table-scroll">
+    <div v-if="days.length" class="table-scroll" tabindex="0" role="region" aria-label="날짜별 요약 표 (가로로 스크롤)">
       <table class="log-days">
         <thead>
           <tr><th scope="col">날짜</th><th scope="col">질문</th><th scope="col">다시 답함</th><th scope="col">확인 필요</th>
@@ -122,7 +133,7 @@ defineExpose({ load })
     <h3>최근 질문</h3>
     <ol class="log-items">
       <li v-for="item in items" :key="item.id" :class="{ open: openId === item.id }">
-        <button type="button" class="log-row" :aria-expanded="openId === item.id"
+        <button :id="`log-row-${item.id}`" type="button" class="log-row" :aria-expanded="openId === item.id"
           :aria-controls="`log-detail-${item.id}`" @click="toggle(item.id)">
           <span class="log-time">{{ time(item.created_at) }}</span>
           <span class="log-question">{{ item.question }}</span>
@@ -132,15 +143,22 @@ defineExpose({ load })
             <span v-if="item.evaluation" class="tag" :class="item.evaluation.overall">
               {{ item.evaluation.overall === 'ok' ? '근거 확인' : '확인 필요' }}</span>
             <span v-if="item.evaluation?.scores" class="tag plain">{{ scoreText(item.evaluation) }}</span>
-            <span class="tag plain">{{ won(item.cost_usd) }} · {{ seconds(item.elapsed) }}</span>
+            <span class="tag plain">{{ item.partial ? '최소 ' : '' }}{{ won(item.cost_usd) }} · {{ seconds(item.elapsed) }}</span>
           </span>
         </button>
         <div v-if="openId === item.id" :id="`log-detail-${item.id}`" class="log-detail">
-          <p v-if="!details[item.id]" class="hint">불러오는 중…</p>
+          <p v-if="detailErrors[item.id]" class="notice" role="alert">
+            {{ detailErrors[item.id] }}
+            <button type="button" class="quiet" @click="loadDetail(item.id)">다시 시도</button>
+          </p>
+          <p v-else-if="!details[item.id]" class="hint" role="status">불러오는 중…</p>
           <template v-else>
             <p v-if="details[item.id].message" class="notice">{{ details[item.id].message }}</p>
             <h4>답변</h4>
-            <blockquote v-if="details[item.id].answer" class="answer" v-html="renderAnswer(details[item.id].answer, [])"></blockquote>
+            <h4 class="log-full-question">질문</h4>
+            <p class="log-full-question-text">{{ details[item.id].question }}</p>
+            <blockquote v-if="details[item.id].answer" class="answer" tabindex="0" aria-label="기록된 답변 (스크롤)"
+              v-html="renderAnswer(details[item.id].answer, [])"></blockquote>
             <p v-else class="hint">(답변 없음)</p>
             <template v-if="details[item.id].evaluations.length">
               <h4>평가</h4>
@@ -166,6 +184,7 @@ defineExpose({ load })
               </span>
               <span v-if="!Object.keys(details[item.id].stages).length">Claude 호출 없음</span>
             </p>
+            <p v-if="details[item.id].partial" class="hint">중지되거나 실패한 호출의 토큰은 알 수 없어, 비용은 최소값이에요.</p>
             <template v-if="details[item.id].retrieval.sources?.length">
               <h4>찾은 페이지</h4>
               <p class="hint">

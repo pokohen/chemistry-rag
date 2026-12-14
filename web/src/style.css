@@ -307,6 +307,8 @@ blockquote { border-left: 2px solid #abc1ae; padding-left: 8px; font-size: .77re
 .log-evaluations ul { padding-inline-start: 1.1rem; color: #714500; }
 .stage + .stage::before { content: ' · '; }
 .load-more { margin-top: 10px; min-height: 44px; }
+.log-full-question-text { margin: 0; font-size: .9rem; overflow-wrap: anywhere; }
+.log-detail .notice button { min-height: 32px; margin-left: 6px; }
 .overlay select, .overlay .danger, .overlay .setting-row { min-height: 44px; }
 .overlay .segments span { display: grid; place-items: center; min-height: 44px; }
 @media (max-width: 1100px) {
