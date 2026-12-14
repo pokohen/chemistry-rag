@@ -212,9 +212,15 @@ def print_answer(events, show_chunks):
                 section = f' §{cite["section"]}' if cite["section"] else ""
                 quote = " ".join(cite["text"].split())
                 print(f'[{cite["number"]}] {cite["file"]} p{pages}{section} — {quote}')
+        elif kind == "attempt":
+            print(f'\n— 평가에서 문제가 보여 다시 답합니다 ({data["attempt"]}차) —')
         elif kind == "verify" and data["status"] == "error":
             print(f'검증: {data["message"]}')
         elif kind == "verify" and data["status"] == "done":
+            scores = data.get("scores")
+            if scores:
+                print(f'평가: 질문 적합 {scores["relevance"]} · 완결 {scores["completeness"]} · '
+                      f'명료 {scores["clarity"]} (5점 만점) — {data["comment"]}')
             if data["overall"] == "ok":
                 print(f'검증: ✓ 모두 근거 확인 ({len(data["claims"])}개 주장, {data["elapsed"]:.1f}s)')
             else:
@@ -234,6 +240,7 @@ def print_answer(events, show_chunks):
                 f'cache_creation_input_tokens={data["cache_creation_input_tokens"]} '
                 f'turns={data["turns"]} images={len(data["viewed"])} viewed=[{viewed}] '
                 f'elapsed={data["elapsed"]:.2f}s time_to_first_token={f"{ttft:.2f}s" if ttft is not None else "n/a"}'
+                + (f' attempts={data["attempts"]} cost=${data["cost_usd"]:.4f}' if "cost_usd" in data else "")
             )
         elif kind in {"refusal", "error"}:
             print(data["message"])

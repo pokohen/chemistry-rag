@@ -4,7 +4,6 @@ import sqlite3
 import unicodedata
 from collections.abc import Iterator, Sequence
 from contextlib import nullcontext
-from dataclasses import asdict
 from io import BytesIO
 from pathlib import Path
 from threading import Event
@@ -17,9 +16,8 @@ from PIL import Image
 
 from rag.config import Config
 from rag.embed import Embedder
-from rag.rerank import bilingual_retrieve
 from rag.retrieve import Hit, display_name
-from rag.verify import ERROR_MESSAGE, USAGE_FIELDS, verify_answer
+from rag.verify import USAGE_FIELDS
 
 
 SYSTEM_PROMPT = (
@@ -216,8 +214,13 @@ def citation_data(message, hits, positions, viewed):
 
 def generate(
     client: anthropic.Anthropic, conn: sqlite3.Connection, hits: list[Hit], question: str,
-    config: Config, cancelled: Event, *, history: Sequence[tuple[str, str]] = (),
+    config: Config, cancelled: Event, *, history: Sequence[tuple[str, str]] = (), feedback: str = "",
 ) -> Iterator[AnswerEvent]:
+    """Stream one answer. Verification is not done here: the answer graph runs it.
+
+    Besides the public events, yields one internal ``_answer`` event (the final text
+    and the prompt messages) for the graph's evaluation step; callers drop it.
+    """
     if cancelled.is_set():
         return
     mode = config.image_mode
@@ -237,7 +240,7 @@ def generate(
 
     for item in pages:
         yield page_event(item)
-    prompt = SYSTEM_PROMPT + (HISTORY_PROMPT if history else "")
+    prompt = SYSTEM_PROMPT + (HISTORY_PROMPT if history else "") + feedback
     if mode == "tool":
         prompt += (
             " PDF에서 추출한 텍스트에는 그림이 빠져 있으므로 답이 그림에 의존하면 "
@@ -304,18 +307,8 @@ def generate(
         if message.stop_reason != "tool_use" or mode != "tool":
             answer_elapsed = perf_counter() - start
             yield {"type": "citations", "data": citation_data(message, hits, positions, viewed)}
-            if config.verify == "on" and not cancelled.is_set():
-                yield {"type": "verify", "data": {"status": "running"}}
-                if cancelled.is_set():
-                    return
-                answer = "".join(block.text for block in message.content if block.type == "text")
-                try:
-                    verified = verify_answer(client, question, answer, messages)
-                except (anthropic.APIError, ValueError):
-                    verified = {"status": "error", "message": ERROR_MESSAGE}
-                if cancelled.is_set():
-                    return
-                yield {"type": "verify", "data": verified}
+            answer = "".join(block.text for block in message.content if block.type == "text")
+            yield {"type": "_answer", "data": {"text": answer, "messages": messages}}
             break
         if turn == 4:
             terminal = ("error", "모델 호출 한도에 도달했습니다.")
@@ -364,20 +357,12 @@ def answer_events(
     cancelled: Event | None = None, *, client: anthropic.Anthropic | None = None,
     history: Sequence[tuple[str, str]] = (),
 ) -> Iterator[AnswerEvent]:
+    """Retrieve, answer, evaluate and (when the evaluation finds problems) retry.
+
+    The steps run as a LangGraph graph (rag.graph); this streams its events.
+    """
+    from rag.graph import run_answer_graph  # the graph imports this module
+
     cancelled = cancelled if cancelled is not None else Event()
     with (claude_client() if client is None else nullcontext(client)) as client:
-        mode = config.retrieval_mode
-        if mode != "basic":
-            yield {"type": "retrieval", "data": {"status": "running", "mode": mode}}
-        if cancelled.is_set():
-            return
-        hits, report = bilingual_retrieve(conn, config, embedder, question, client, mode, cancelled)
-        if cancelled.is_set():
-            return
-        if mode != "basic":
-            yield {"type": "retrieval", "data": {"status": "done", **report}}
-        yield {"type": "hits", "data": [asdict(hit) for hit in hits]}
-        for event in generate(client, conn, hits, question, config, cancelled, history=history):
-            if event["type"] == "usage" and mode != "basic":
-                event = {**event, "data": {**event["data"], "retrieval": report}}
-            yield event
+        yield from run_answer_graph(conn, config, embedder, question, client, cancelled, history=history)

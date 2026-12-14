@@ -17,16 +17,10 @@ from rag.db import open_db
 from rag.embed import BgeM3Embedder, Embedder
 from rag.generate import answer_events, claude_client, page_range
 from rag.retrieve import retrieve
-from rag.verify import USAGE_FIELDS
+from rag.pricing import ANSWER_MODEL, JUDGE_MODEL, PRICES, USAGE_FIELDS, add_usage, usage_cost
 
 MODES = ("off", "auto", "tool")
 TYPES = ("text", "image", "unanswerable")
-ANSWER_MODEL = "claude-opus-5-5"
-JUDGE_MODEL = "claude-sonnet-5-5"
-PRICES = {
-    ANSWER_MODEL: dict(zip(USAGE_FIELDS, (4, 20, .20, 5), strict=True)),
-    JUDGE_MODEL: dict(zip(USAGE_FIELDS, (2, 10, .10, 2.5), strict=True)),
-}
 BUDGET = 30
 GOLDEN = Path("eval/golden.jsonl")
 JUDGE_PROMPT = (
@@ -100,10 +94,6 @@ def retrieval_summary(results):
     return {"metrics": metrics, "misses": [row for row in answerable if row["rank"] is None]}
 
 
-def usage_cost(model, usage):
-    return sum(price * (usage.get(key) or 0) for key, price in PRICES[model].items()) / 1e6
-
-
 def judge(client, item, answer):
     payload = {key: item[key] for key in ("type", "question", "expected_answer")}
     message = client.beta.messages.parse(
@@ -165,11 +155,17 @@ def evaluate_pair(client, config, vectors, item, mode):
             for event in answer_events(conn, replace(config, image_mode=mode), vectors,
                                        item["question"], client=client):
                 kind, data = event["type"], event["data"]
-                if kind == "text":
+                if kind == "attempt":  # the graph answered again: keep only the final attempt's text
+                    answer_by_turn.clear()
+                    row["attempts"] = data["attempt"]
+                elif kind == "text":
                     answer_by_turn.setdefault(data["turn"], []).append(data["delta"])
                     row.setdefault("ttft", perf_counter() - start)
                 elif kind == "usage":
                     row["usage"]["answer"] = {key: data[key] for key in USAGE_FIELDS}
+                    if "stages" in data:  # every attempt's answer and check (the graph's totals)
+                        row["usage"]["verification"] = data["stages"].get("verify", {})
+                        row["evaluations"] = data.get("evaluations", [])
                     row["turns"] = data["turns"]
                     row["answer_time"] = data["elapsed"]
                 elif kind == "citations":
@@ -178,7 +174,7 @@ def evaluate_pair(client, config, vectors, item, mode):
                     row["pages"].append(data)
                 elif kind == "verify":
                     row["verification"] = data
-                    row["usage"]["verification"] = data.get("usage", {})
+                    row["usage"]["verification"] = add_usage(dict(row["usage"]["verification"]), data.get("usage"))
                 elif kind in {"error", "refusal"}:
                     row["error"] = data["message"]
     except (anthropic.APIError, ValueError) as exc:

@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager, closing
 from dataclasses import asdict, replace
 from pathlib import Path
 from threading import Event, Lock, Thread
+from time import perf_counter
 from typing import Literal
 from uuid import uuid4
 
@@ -27,6 +28,7 @@ from rag.db import allocate_document_id, open_db
 from rag.embed import BgeM3Embedder, Embedder
 from rag.generate import REFUSAL_MESSAGE, answer_events, claude_client
 from rag.ingest import ingest_pdf
+from rag import qalog
 from rag.retrieve import display_name, retrieve
 
 
@@ -137,6 +139,7 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
     config = config or Config.load()
     encoder = SharedEmbedder(embedder or BgeM3Embedder(config.embed_model))
     uploads = (config.data_dir / "uploads").resolve()
+    log_path = config.data_dir / "logs.db"
     dist = (config.data_dir.parent / "web" / "dist").resolve()
 
     def connect():
@@ -239,8 +242,60 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                 if not cancelled.is_set():
                     loop.call_soon_threadsafe(queue.put_nowait, event)
 
+            started = perf_counter()
+            entry = {"question": question, "settings": settings.model_dump(), "status": "cancelled",
+                     "retrieval": {"mode": options.retrieval_mode}}
+            answer_turn = {"turn": None, "parts": []}
+
+            def emit(event):
+                """Publish an event and note what the question log needs from it."""
+                try:
+                    observe(event["type"], event["data"])
+                except Exception:  # the log must never break an answer
+                    LOG.exception("Could not note %s for the question log", event["type"])
+                publish(event)
+
+            def observe(kind, data):
+                if kind == "attempt":
+                    answer_turn.update(turn=None, parts=[])
+                elif kind == "text":
+                    if answer_turn["turn"] != data["turn"]:
+                        answer_turn.update(turn=data["turn"], parts=[])
+                    answer_turn["parts"].append(data["delta"])
+                elif kind == "hits":
+                    entry["retrieval"]["sources"] = [
+                        {"name": hit.get("name") or hit.get("filename"),
+                         "page": hit.get("locator", {}).get("page"),
+                         "section": hit.get("locator", {}).get("section")} for hit in data]
+                elif kind == "retrieval" and data.get("status") == "done":
+                    entry["retrieval"].update(english=data.get("english", ""), fallbacks=data.get("fallbacks", []))
+                elif kind == "usage":
+                    entry.update(attempts=data.get("attempts", 0), cost_usd=data.get("cost_usd", 0.0),
+                                 stages=data.get("stages", {}), evaluations=data.get("evaluations", []),
+                                 ttft=data.get("time_to_first_token"))
+                elif kind == "duplicate":
+                    entry["status"] = "duplicate"
+                elif kind == "done" and entry["status"] != "duplicate":
+                    entry["status"] = "done"
+                elif kind in {"error", "refusal"}:
+                    entry.update(status=kind, message=data.get("message"))
+
+            def save_log():
+                entry["answer"] = "".join(answer_turn["parts"])
+                entry["elapsed"] = perf_counter() - started
+                try:
+                    qalog.record(log_path, entry)
+                except Exception:
+                    LOG.exception("Could not write the question log")
+
             def produce():
                 try:
+                    budget = options.daily_budget_usd
+                    if budget and qalog.day_cost(log_path) >= budget:
+                        emit({"type": "error", "data": {
+                            "message": f"오늘 사용 한도(${budget:g})에 도달했어요. 내일 다시 질문해 주세요."}})
+                        entry["status"] = "budget"  # not a failure of the answer pipeline
+                        return
                     # Reuse only answers made with the same settings; changing a
                     # control (e.g. turning verification on) must run again.
                     matching = [(index, item.question) for index, item in history
@@ -252,13 +307,13 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                             for (index, _), vector in zip(matching, previous)
                         )
                         if similarity >= options.duplicate_threshold:
-                            publish({"type": "duplicate", "data": {"index": index, "similarity": similarity}})
-                            publish({"type": "usage", "data": {
+                            emit({"type": "duplicate", "data": {"index": index, "similarity": similarity}})
+                            emit({"type": "usage", "data": {
                                 "input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0,
                                 "cache_creation_input_tokens": 0, "turns": 0, "viewed": [], "elapsed": 0,
                                 "time_to_first_token": 0, "duplicate": True, "settings": settings.model_dump(),
                             }})
-                            publish({"type": "done", "data": {}})
+                            emit({"type": "done", "data": {}})
                             return
                     context = {"history": [(item.question, item.answer) for _, item in history]} if history else {}
                     with connect() as conn, closing(
@@ -273,20 +328,21 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                                 degraded = bool(event["data"].get("retrieval", {}).get("fallbacks"))
                                 event = {**event, "data": {**event["data"],
                                                            "settings": None if degraded else settings.model_dump()}}
-                            publish(event)
+                            emit(event)
                 except anthropic.APIStatusError as exc:
-                    publish({"type": "error", "data": {"message": f"Claude 요청 실패 (HTTP {exc.status_code})"}})
+                    emit({"type": "error", "data": {"message": f"Claude 요청 실패 (HTTP {exc.status_code})"}})
                 except anthropic.APIError:
-                    publish({"type": "error", "data": {"message": "Claude에 연결할 수 없습니다."}})
+                    emit({"type": "error", "data": {"message": "Claude에 연결할 수 없습니다."}})
                 except ValueError as exc:
                     message = "응답 생성에 실패했습니다."
                     if str(exc).startswith("Claude credentials are unavailable."):
                         message = "서버에서 Claude 인증 정보를 설정해 주세요."
-                    publish({"type": "error", "data": {"message": message}})
+                    emit({"type": "error", "data": {"message": message}})
                 except Exception:
                     LOG.exception("Answer stream failed")
-                    publish({"type": "error", "data": {"message": "응답 생성에 실패했습니다."}})
+                    emit({"type": "error", "data": {"message": "응답 생성에 실패했습니다."}})
                 finally:
+                    save_log()
                     publish(None)
 
             Thread(target=produce, name="rag-answer", daemon=True).start()
@@ -304,6 +360,23 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
 
         return StreamingResponse(events(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    @app.get("/api/logs")
+    def logs(limit: int = Query(30, ge=1, le=200), before: int | None = Query(None, ge=1)):
+        budget = config.daily_budget_usd
+        return {"items": qalog.list_entries(log_path, limit, before),
+                "budget": {"day": qalog.today(), "spent": qalog.day_cost(log_path), "limit": budget}}
+
+    @app.get("/api/logs/summary")
+    def logs_summary(days: int = Query(14, ge=1, le=90)):
+        return qalog.summary(log_path, days)
+
+    @app.get("/api/logs/{entry_id:int}")
+    def log_entry(entry_id: int):
+        item = qalog.get_entry(log_path, entry_id) if 1 <= entry_id < 2**63 else None
+        if not item:
+            raise HTTPException(404, "기록을 찾을 수 없습니다.")
+        return item
 
     @app.get("/api/documents")
     def documents():

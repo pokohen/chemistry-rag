@@ -13,6 +13,11 @@ image_pages: 3
 verify: "on"
 # Tuned on the M6 comparison pairs. Config's fallback is 0.92.
 duplicate_threshold: 0.977
+# LangGraph answer loop: answer again once when the evaluation finds an unsupported
+# claim or a missing key point (0 = never).
+max_retries: 1
+# Stop answering for the rest of the (Korean) day once the logged cost reaches this (0 = no limit).
+daily_budget_usd: 10
 db_path: data/rag.db
 section_maps:
   LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf:

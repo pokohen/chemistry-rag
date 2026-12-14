@@ -1,4 +1,11 @@
-import type { Citation, HistoryExchange, Hit, PageView, Retrieval, Usage, Verification } from './api'
+import type { Attempt, Citation, HistoryExchange, Hit, PageView, Retrieval, Usage, Verification } from './api'
+
+/** An earlier attempt the evaluation sent back to be answered again. */
+export interface PreviousAttempt {
+  answer: string
+  verification?: Verification
+  retry: Attempt
+}
 
 /** One question and its answer in this page session (kept only in memory). */
 export interface Exchange extends HistoryExchange {
@@ -15,4 +22,7 @@ export interface Exchange extends HistoryExchange {
   notice?: string
   viewing?: PageView
   retrieval?: Retrieval
+  /** Set while the graph writes another attempt; earlier attempts are kept for comparison. */
+  retrying?: Attempt
+  previous?: PreviousAttempt[]
 }

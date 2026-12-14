@@ -1,16 +1,12 @@
-from dataclasses import replace
-from threading import Event
 from types import SimpleNamespace as NS
 
-import anthropic
 import pytest
 from PIL import Image
 
 from rag.config import Config
-from rag.generate import build_content, generate, image_block
+from rag.generate import build_content, image_block
 from rag.retrieve import Hit
-from rag.verify import Claim, Verification, verification_content, verify_answer
-from test_tool import Streams, response
+from rag.verify import Claim, Scores, Verification, groundedness, verification_content, verify_answer
 
 
 @pytest.mark.parametrize("verdict", ["supported", "unsupported", "sources_conflict", "knowledge_conflict"])
@@ -18,37 +14,15 @@ def test_schema_round_trip(verdict):
     result = Verification(
         overall="ok" if verdict == "supported" else "check",
         claims=[Claim(text="결합각은 109.5°", verdict=verdict, reason="문서의 값입니다.", sources=["Book p3"])],
+        scores=Scores(relevance=5, completeness=4, clarity=3), comment="핵심 값을 모두 담았습니다.",
     )
     assert Verification.model_validate_json(result.model_dump_json()) == result
 
 
-@pytest.mark.parametrize("mode", ["on", "off", "error"])
-def test_verify_order_and_answer_survives(tmp_path, monkeypatch, mode):
-    answer = NS(type="text", text="문서에서 확인할 수 없습니다.", citations=[])
-    client = NS(beta=NS(messages=Streams(response("end_turn", answer))))
-    config = Config(500, .15, 72, "fake", 1024, tmp_path / "rag.db", tmp_path, image_mode="off")
-    called = []
-
-    def fake_verify(client, question, text, messages):
-        called.append(text)
-        if mode == "error":
-            raise anthropic.APIConnectionError(request=None)
-        return {"status": "done", "overall": "ok", "claims": [], "elapsed": 99, "usage": {}}
-
-    monkeypatch.setattr("rag.generate.verify_answer", fake_verify)
-    events = generate(client, None, [], "question", replace(config, verify="off" if mode == "off" else "on"), Event())
-    assert next(events)["type"] == "citations"
-    if mode != "off":
-        assert next(events) == {"type": "verify", "data": {"status": "running"}}
-        assert not called
-        result = next(events)
-        assert result["type"] == "verify"
-        assert result["data"]["status"] == ("error" if mode == "error" else "done")
-        assert called == [answer.text]
-    usage, done = events
-    assert usage["type"] == "usage" and usage["data"]["elapsed"] < 99
-    assert done["type"] == "done"
-    assert bool(called) == (mode != "off")
+def test_groundedness_is_the_supported_share():
+    claim = lambda verdict: {"verdict": verdict}
+    assert groundedness([]) == 1.0
+    assert groundedness([claim("supported"), claim("unsupported"), claim("supported"), claim("sources_conflict")]) == .5
 
 
 def test_verification_prompt_reuses_text_and_both_image_modes(tmp_path):

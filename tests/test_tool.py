@@ -61,7 +61,7 @@ def tool(id, page):
 def test_tool_turn_preserves_blocks_and_validates_requests(tmp_path):
     initial = response("tool_use", NS(type="thinking"), tool("a", 5), tool("b", 1), tool("c", 1))
     events, requests = run(tmp_path, initial, response("end_turn"))
-    assert [event["type"] for event in events] == ["page_view", "citations", "usage", "done"]
+    assert [event["type"] for event in events] == ["page_view", "citations", "_answer", "usage", "done"]
     assert events[-2]["data"]["input_tokens"] == 20
     first, second = requests
     assert "tool_choice" not in first[1]

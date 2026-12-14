@@ -60,7 +60,9 @@ def open_db(path: Path, embed_model: str, embed_dim: int = 1024) -> sqlite3.Conn
     if not hasattr(sqlite3.Connection, "enable_load_extension"):
         raise RuntimeError("sqlite-vec requires extension loading; use uv-managed Python.")
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, timeout=60)
+    # One request uses its connection from one step at a time, but the answer graph
+    # (LangGraph) runs its steps on worker threads, so allow a hand-over between threads.
+    conn = sqlite3.connect(path, timeout=60, check_same_thread=False)
     try:
         conn.enable_load_extension(True)
         try:

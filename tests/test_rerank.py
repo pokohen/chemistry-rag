@@ -157,11 +157,15 @@ def test_english_question_skips_translation(index):
 
 def test_answer_events_report_retrieval_and_add_it_to_usage(index, monkeypatch):
     report = {"mode": "rerank", "english": "x", "translate_ms": 5, "rerank_ms": 7, "usage": {}, "fallbacks": []}
-    monkeypatch.setattr(rag.generate, "bilingual_retrieve", lambda *args: ([], report))
-    monkeypatch.setattr(rag.generate, "generate", lambda *args, **kwargs: iter([
-        {"type": "usage", "data": {"turns": 1}}, {"type": "done", "data": {}}]))
+    import rag.graph
+    monkeypatch.setattr(rag.graph, "bilingual_retrieve", lambda *args: ([], report))
+    monkeypatch.setattr(rag.graph, "generate", lambda *args, **kwargs: iter([
+        {"type": "_answer", "data": {"text": "", "messages": []}},
+        {"type": "usage", "data": {"turns": 1, "viewed": [], "elapsed": 1, "time_to_first_token": 0.5}},
+        {"type": "done", "data": {}}]))
     with closing(open_db(index.db_path, "fake")) as conn:
-        events = list(rag.generate.answer_events(conn, replace(index, retrieval_mode="rerank"), FakeEmbedder(),
+        events = list(rag.generate.answer_events(conn, replace(index, retrieval_mode="rerank", verify="off"),
+                                                 FakeEmbedder(),
                                                  "질문", client=object()))
     assert [e["type"] for e in events] == ["retrieval", "retrieval", "hits", "usage", "done"]
     assert events[0]["data"] == {"status": "running", "mode": "rerank"}

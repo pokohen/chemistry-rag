@@ -32,6 +32,13 @@ const labels = {
         </ul>
       </details>
       <span v-else class="chip ok" role="status">근거 확인됨 · 주장 {{ claims.length }}개</span>
+      <p v-if="result.scores" class="scores">
+        <span>평가 <small>(5점 만점)</small></span>
+        <span>질문 적합 <b>{{ result.scores.relevance }}</b></span>
+        <span>완결성 <b>{{ result.scores.completeness }}</b></span>
+        <span>명료성 <b>{{ result.scores.clarity }}</b></span>
+        <span v-if="result.comment" class="comment">{{ result.comment }}</span>
+      </p>
       <details v-if="supported.length" class="supported">
         <summary>근거 있는 주장 {{ supported.length }}개</summary>
         <ul class="claims">
@@ -56,6 +63,10 @@ summary.chip { display: inline-flex; min-height: 44px; padding-block: 10px; }
 summary.chip::after { content: ' ▾'; }
 details[open] > summary.chip::after { content: ' ▴'; }
 .supported { margin-top: .45rem; }
+.scores { display: flex; flex-wrap: wrap; gap: .25rem .8rem; margin: .5rem 0 0; color: #3d544d; }
+.scores b { color: var(--green); }
+.scores small { color: var(--muted); }
+.scores .comment { flex-basis: 100%; color: var(--muted); }
 .claims { padding-inline-start: 1.35rem; margin-block: .45rem; }
 .claims li + li { margin-top: .5rem; }
 .spinner {

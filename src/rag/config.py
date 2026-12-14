@@ -25,6 +25,8 @@ class Config:
     image_pages: int = 3
     verify: str = "on"
     duplicate_threshold: float = 0.92
+    max_retries: int = 1  # answer again when the evaluation finds problems (0 = never)
+    daily_budget_usd: float = 10.0  # stop answering once today's logged cost reaches this (0 = no limit)
 
     @classmethod
     def load(cls, path: Path = Path("config.yaml")) -> "Config":
@@ -37,6 +39,10 @@ class Config:
             raise ValueError("retrieval_mode must be basic, translate or rerank.")
         if not 1 <= int(values.get("final_k", 6)) <= 20:
             raise ValueError("final_k must be between 1 and 20.")
+        if not 0 <= int(values.get("max_retries", 1)) <= 2:
+            raise ValueError("max_retries must be between 0 and 2.")
+        if float(values.get("daily_budget_usd", 10.0)) < 0:
+            raise ValueError("daily_budget_usd must be 0 (no limit) or more.")
         if not 1 <= int(values.get("rerank_candidates", 30)) <= 60:
             raise ValueError("rerank_candidates must be between 1 and 60 (the reranked pool size).")
         for name in ("images", "verify"):

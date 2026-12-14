@@ -100,7 +100,7 @@ def test_duplicate_skip_and_bypasses(tmp_path, monkeypatch, settings, force, reu
         pytest.fail("Unexpected retrieval")
 
     monkeypatch.setattr("rag.api.answer_events", answer)
-    monkeypatch.setattr("rag.generate.bilingual_retrieve", unexpected_retrieval)
+    monkeypatch.setattr("rag.graph.bilingual_retrieve", unexpected_retrieval)
     with TestClient(create_app(config_for(tmp_path), FixedEmbedder())) as client:
         response = client.post("/api/ask", json={
             "question": "current", "image_mode": "off", "verify": False, "retrieval_mode": "basic", "k": 6,
@@ -304,3 +304,43 @@ def test_answers_after_a_retrieval_fallback_are_not_offered_for_reuse(tmp_path, 
         frames = client.post("/api/ask", json={"question": "q"}).text.strip().split("\n\n")
     usage = json.loads(frames[0].splitlines()[1][6:])
     assert usage["settings"] is None
+
+
+def ask_events(client, question="질문", **body):
+    with client.stream("POST", "/api/ask", json={"question": question, **body}) as response:
+        frames = response.read().decode().strip().split("\n\n")
+    return [(frame.splitlines()[0].removeprefix("event: "), json.loads(frame.splitlines()[1].removeprefix("data: ")))
+            for frame in frames]
+
+
+def test_answers_are_logged_and_the_daily_budget_stops_new_ones(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from rag import qalog
+
+    def fake(conn, config, embedder, question, cancelled, **kwargs):
+        yield {"type": "hits", "data": [{"name": "Book", "filename": "b.pdf", "locator": {"page": 3}}]}
+        yield {"type": "text", "data": {"delta": "첫 답", "turn": 1}}
+        yield {"type": "attempt", "data": {"attempt": 2, "flagged": []}}
+        yield {"type": "text", "data": {"delta": "고친 답", "turn": 1}}
+        yield {"type": "usage", "data": {"turns": 1, "attempts": 2, "cost_usd": 0.6, "stages": {},
+                                         "time_to_first_token": 1.5, "evaluations": [{"attempt": 1, "status": "error"}]}}
+        yield {"type": "done", "data": {}}
+
+    monkeypatch.setattr("rag.api.answer_events", fake)
+    config = replace(config_for(tmp_path), daily_budget_usd=1.0)
+    with TestClient(create_app(config, FakeEmbedder())) as client:
+        assert ask_events(client)[-1][0] == "done"
+        (item,) = client.get("/api/logs").json()["items"]
+        assert item["status"] == "done" and item["attempts"] == 2 and item["cost_usd"] == 0.6
+        detail = client.get(f"/api/logs/{item['id']}").json()
+        assert detail["answer"] == "고친 답" and detail["retrieval"]["sources"] == [
+            {"name": "Book", "page": 3, "section": None}]
+        assert client.get("/api/logs/999").status_code == 404
+        ask_events(client)  # spends 1.2 of the 1.0 budget
+        blocked = ask_events(client)
+        assert blocked == [("error", {"message": "오늘 사용 한도($1)에 도달했어요. 내일 다시 질문해 주세요."})]
+        log = client.get("/api/logs").json()
+        assert [item["status"] for item in log["items"]] == ["budget", "done", "done"]
+        assert log["budget"]["spent"] == pytest.approx(1.2) and log["budget"]["limit"] == 1.0
+        assert client.get("/api/logs/summary").json()[0]["questions"] == 3
+    assert qalog.day_cost(tmp_path / "logs.db") == pytest.approx(1.2)

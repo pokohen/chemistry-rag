@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-defineProps<{ label: string; variant: 'drawer' | 'settings' }>()
+defineProps<{ label: string; variant: 'drawer' | 'settings' | 'log' }>()
 const dialog = ref<HTMLDialogElement>()
 function open() { dialog.value?.showModal() }
 function close() { dialog.value?.close() }

@@ -41,7 +41,8 @@ const retrievalModes: { value: RetrievalMode; label: string; caption: string }[]
       </div>
       <p class="hint">{{ retrievalModes.find(option => option.value === retrieval)?.caption }}</p>
     </fieldset>
-    <label class="setting-row"><span>답변 검증</span><input v-model="verify" type="checkbox"></label>
+    <label class="setting-row"><span>답변 평가</span><input v-model="verify" type="checkbox"></label>
+    <p class="hint">답변의 근거를 확인하고 점수를 매겨요. 근거 없는 주장이나 빠진 내용이 보이면 한 번 더 답해요.</p>
     <label class="setting-row"><span>검색할 청크 수</span>
       <select v-model.number="k"><option v-for="n in 8" :key="n" :value="n + 2">{{ n + 2 }}</option></select>
     </label>

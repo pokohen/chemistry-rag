@@ -5,6 +5,7 @@ import OverlayPanel from './OverlayPanel.vue'
 import ResultList from './ResultList.vue'
 import SearchBox from './SearchBox.vue'
 import LibraryPanel from './LibraryPanel.vue'
+import LogPanel from './LogPanel.vue'
 import PageLightbox from './PageLightbox.vue'
 import SettingsPanel from './SettingsPanel.vue'
 import { ask } from './api'
@@ -31,6 +32,12 @@ const library = useDocuments()
 const documentCount = computed(() => library.documents.value.length)
 const drawer = ref<InstanceType<typeof OverlayPanel>>()
 const settings = ref<InstanceType<typeof OverlayPanel>>()
+const logDialog = ref<InstanceType<typeof OverlayPanel>>()
+const logPanel = ref<InstanceType<typeof LogPanel>>()
+function openLog() {
+  logPanel.value?.load()
+  logDialog.value?.open()
+}
 const exchanges = ref<Exchange[]>([])
 const selected = ref<number>()
 const focused = ref<number>()
@@ -134,12 +141,23 @@ async function submit(value: string, force = false, mode = imageMode.value) {
           break
         case 'text':
           entry.viewing = undefined
+          entry.retrying = undefined
           if (entry.turn !== event.data.turn) entry.answer = ''
           entry.turn = event.data.turn
           entry.answer += event.data.delta
           break
         case 'citations': entry.citations = event.data; break
         case 'verify': entry.verification = event.data; break
+        case 'attempt':
+          // The evaluation found problems: keep this attempt for comparison and start over.
+          entry.previous = [...(entry.previous ?? []), { answer: entry.answer, verification: entry.verification, retry: event.data }]
+          entry.retrying = event.data
+          entry.answer = ''
+          entry.turn = 0
+          entry.citations = []
+          entry.pages = []
+          entry.verification = undefined
+          break
         case 'usage': entry.usage = event.data; entry.settings = event.data.settings ?? undefined; break
         case 'error':
         case 'refusal': entry.notice = event.data.message; break
@@ -150,6 +168,7 @@ async function submit(value: string, force = false, mode = imageMode.value) {
   } finally {
     if (entry.verification?.status === 'running') entry.verification = undefined
     entry.viewing = undefined
+    entry.retrying = undefined
     if (controller.value === abort) controller.value = undefined
   }
 }
@@ -201,6 +220,7 @@ async function revealCitation(id: number, moveFocus: boolean) {
         <i aria-hidden="true"></i><span>{{ credentials ? 'Claude 연결 설정됨' : 'Claude 인증 필요' }}</span>
       </span>
       <button class="quiet" aria-haspopup="dialog" @click="drawer?.open()">문서 <span v-if="!exchanges.length">{{ documentCount }}</span></button>
+      <button class="quiet" aria-haspopup="dialog" @click="openLog">기록</button>
       <button class="quiet" aria-haspopup="dialog" @click="settings?.open()">설정</button>
       <button v-if="exchanges.length" class="quiet" @click="resetConversation">새 대화</button>
     </nav>
@@ -256,6 +276,9 @@ async function revealCitation(id: number, moveFocus: boolean) {
   </OverlayPanel>
   <OverlayPanel ref="settings" label="검색 설정" variant="settings">
     <SettingsPanel v-model:image-mode="imageMode" v-model:retrieval="retrieval" v-model:verify="verify" v-model:k="k" />
+  </OverlayPanel>
+  <OverlayPanel ref="logDialog" label="사용 기록" variant="log">
+    <LogPanel ref="logPanel" />
   </OverlayPanel>
   <PageLightbox ref="lightbox" />
 </template>
