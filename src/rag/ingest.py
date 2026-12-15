@@ -3,6 +3,7 @@ import json
 import logging
 import shutil
 import sqlite3
+import tempfile
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,7 +15,8 @@ import sqlite_vec
 from rag.chunking import chunk_pages
 from rag.cleanup import clean_pages
 from rag.config import Config
-from rag.embed import Embedder
+from rag.embed import Embedder, HeadsUnavailable
+from rag.rerank_m3 import pack as pack_m3, store as store_m3
 from rag.db import allocate_document_id
 from rag.loaders.pdf import Section, extract_pages, footer_sections, is_book_matter, render_page, resolve_pdf_path
 
@@ -29,6 +31,48 @@ class IngestResult:
     chunks: int = 0
     scrambled: tuple[int, ...] = ()
     embed_seconds: float = 0.0
+
+
+class M3Spool:
+    """bge-m3 ColBERT rows for one document, kept in a temporary file (R10).
+
+    A large book has thousands of chunks of ~1 MB each: holding them in memory
+    until the index transaction would not fit the server, so they are written
+    out per batch and read back one chunk at a time while inserting."""
+
+    def __init__(self):
+        self.file = tempfile.TemporaryFile()
+        self.entries: list[tuple[int, int, bytes, bytes]] = []
+
+    def add(self, packed: tuple[bytes, bytes, bytes]) -> None:
+        colbert, ids, weights = packed
+        self.entries.append((self.file.tell(), len(colbert), ids, weights))
+        self.file.write(colbert)
+
+    def read(self, index: int) -> tuple[bytes, bytes, bytes]:
+        offset, length, ids, weights = self.entries[index]
+        self.file.seek(offset)
+        data = self.file.read(length)
+        self.file.seek(0, 2)
+        return data, ids, weights
+
+
+def encode_spooled(embedder: Embedder, texts: list[str], batch: int = 16) -> tuple[list[list[float]], M3Spool | None]:
+    """Dense vectors, plus bge-m3 rerank vectors spooled to disk when the embedder has them."""
+    vectors: list[list[float]] = []
+    spool = M3Spool()
+    try:
+        for start in range(0, len(texts), batch):
+            encoded = embedder.encode(texts[start:start + batch])
+            if encoded is None:
+                raise HeadsUnavailable("no bge-m3 heads")
+            for item in encoded:
+                vectors.append(item.dense)
+                spool.add(pack_m3(item))
+        return vectors, spool
+    except HeadsUnavailable:
+        spool.file.close()
+        return embedder.embed(texts), None
 
 
 def _already_indexed(conn: sqlite3.Connection, digest: str) -> bool:
@@ -74,7 +118,8 @@ def ingest_pdf(
         if embedder.dim != 1024:
             raise ValueError("The chunks_vec schema requires 1024-dimensional embeddings.")
         start = perf_counter()
-        vectors = embedder.embed([chunk.text for chunk in chunks])
+        texts = [chunk.text for chunk in chunks]
+        vectors, spool = encode_spooled(embedder, texts)
         embed_seconds = perf_counter() - start
         if len(vectors) != len(chunks) or any(len(vector) != embedder.dim for vector in vectors):
             raise ValueError("Embedding count or dimension did not match the chunks.")
@@ -119,15 +164,21 @@ def ingest_pdf(
                     (doc_id, index, chunk.text, json.dumps(chunk.locator), chunk.token_count),
                 ).lastrowid
                 conn.execute("INSERT INTO chunks_vec VALUES (?, ?)", (chunk_id, sqlite_vec.serialize_float32(vector)))
+                if spool is not None:
+                    store_m3(conn, chunk_id, spool.read(index))
             if reserved_id is not None:
                 conn.execute("DELETE FROM document_jobs WHERE document_id = ?", (doc_id,))
             conn.commit()
         except BaseException:
             try:
+                if spool is not None:
+                    spool.file.close()
                 for directory in (page_dir, debug_dir):
                     if directory is not None and directory.exists():
                         shutil.rmtree(directory)
             finally:
                 conn.rollback()
             raise
+    if spool is not None:
+        spool.file.close()
     return IngestResult("indexed", len(pages), len(chunks), tuple(scrambled), embed_seconds)

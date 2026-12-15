@@ -1,0 +1,117 @@
+{
+  "model": "claude-sonnet-5-5",
+  "bge_model": "BAAI/bge-reranker-v2-m3",
+  "cascade_keep": 10,
+  "m3_cut": 10,
+  "modes": [
+    "basic",
+    "translate",
+    "m3",
+    "m3_sonnet"
+  ],
+  "index": "data/rag.db",
+  "rerank_candidates": 30,
+  "final_k": 6,
+  "sets": {
+    "golden": {
+      "basic": {
+        "n": 35,
+        "recall@1": 0,
+        "recall@3": 0.14285714285714285,
+        "recall@6": 0.4,
+        "mrr": 0.12142857142857143
+      },
+      "translate": {
+        "n": 35,
+        "recall@1": 0.5428571428571428,
+        "recall@3": 0.8285714285714286,
+        "recall@6": 0.9142857142857143,
+        "mrr": 0.700952380952381
+      },
+      "m3": {
+        "n": 35,
+        "recall@1": 0.7714285714285715,
+        "recall@3": 0.8857142857142857,
+        "recall@6": 0.9428571428571428,
+        "mrr": 0.839047619047619
+      },
+      "m3_sonnet": {
+        "n": 35,
+        "recall@1": 0.9428571428571428,
+        "recall@3": 1,
+        "recall@6": 1,
+        "mrr": 0.9714285714285714
+      },
+      "time_ms": {
+        "basic_mean": 226,
+        "translate_mean": 1291,
+        "m3_mean": 28,
+        "m3_sonnet_mean": 1777,
+        "m3_sonnet_total_mean": 1804
+      },
+      "cost_per_question": {
+        "translate": 0.00111,
+        "m3_sonnet": 0.01293
+      },
+      "rrf_keep": "34/35",
+      "m3_keep": "35/35",
+      "errors": {
+        "translate": 0,
+        "rerank": 0,
+        "m3_sonnet": 0,
+        "cascade": 0,
+        "cascade_en": 0
+      }
+    },
+    "golden_crosslang": {
+      "basic": {
+        "n": 10,
+        "recall@1": 0.6,
+        "recall@3": 0.8,
+        "recall@6": 0.9,
+        "mrr": 0.7
+      },
+      "translate": {
+        "n": 10,
+        "recall@1": 0.9,
+        "recall@3": 1,
+        "recall@6": 1,
+        "mrr": 0.95
+      },
+      "m3": {
+        "n": 10,
+        "recall@1": 1,
+        "recall@3": 1,
+        "recall@6": 1,
+        "mrr": 1.0
+      },
+      "m3_sonnet": {
+        "n": 10,
+        "recall@1": 0.8,
+        "recall@3": 0.9,
+        "recall@6": 0.9,
+        "mrr": 0.8333333333333334
+      },
+      "time_ms": {
+        "basic_mean": 121,
+        "translate_mean": 1130,
+        "m3_mean": 26,
+        "m3_sonnet_mean": 1765,
+        "m3_sonnet_total_mean": 1791
+      },
+      "cost_per_question": {
+        "translate": 0.00087,
+        "m3_sonnet": 0.01217
+      },
+      "rrf_keep": "10/10",
+      "m3_keep": "10/10",
+      "errors": {
+        "translate": 0,
+        "rerank": 0,
+        "m3_sonnet": 0,
+        "cascade": 0,
+        "cascade_en": 0
+      }
+    }
+  }
+}

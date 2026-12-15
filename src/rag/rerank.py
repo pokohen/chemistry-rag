@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from rag.config import Config
 from rag.embed import Embedder
+from rag.rerank_m3 import rerank as m3_rerank
 from rag.retrieve import Hit, check_index, fuse, ranked_lists
 
 LOG = logging.getLogger("rag.rerank")
@@ -156,6 +157,8 @@ def bilingual_retrieve(
     cancelled = cancelled or Event()
     report: dict = {"mode": mode, "english": "", "translate_ms": 0, "rerank_ms": 0,
                     "usage": {"translate": {}, "rerank": {}}, "fallbacks": []}
+    if mode == "rerank":
+        report.update(reranker=config.reranker, m3_ms=0, m3_encoded=0)
     translating = mode != "basic" and needs_translation(question)
     with ThreadPoolExecutor(max_workers=1) as pool, conn:
         conn.execute("BEGIN")
@@ -183,6 +186,21 @@ def bilingual_retrieve(
         if mode != "rerank":
             return fuse(conn, lists, config.final_k), report
         candidates = fuse(conn, lists, max(config.rerank_candidates, config.final_k))
+        if config.reranker != "sonnet":
+            # bge-m3 scores the English rendering (R9: much better than the Korean
+            # question against mostly English passages); stored vectors are read
+            # inside the same snapshot as the candidates.
+            start = perf_counter()
+            try:
+                candidates, report["m3_encoded"] = m3_rerank(conn, embedder, english or question, candidates)
+            except Exception as exc:
+                LOG.warning("bge-m3 rerank failed: %s", type(exc).__name__)
+                report["fallbacks"].append("m3")
+            report["m3_ms"] = round((perf_counter() - start) * 1000)
+            if config.reranker == "m3":
+                return candidates[:config.final_k], report  # on failure: the RRF order
+            if "m3" not in report["fallbacks"]:
+                candidates = candidates[:max(config.m3_keep, config.final_k)]
 
     if cancelled.is_set():
         return [], report

@@ -191,7 +191,7 @@ defineExpose({ load })
                 {{ details[item.id].retrieval.sources!.map(source => `${source.name} p${source.page}${source.section ? ` §${source.section}` : ''}`).join(' · ') }}
               </p>
             </template>
-            <p class="hint">설정 · 검색 {{ details[item.id].settings.retrieval_mode }} · 이미지 {{ details[item.id].settings.image_mode }}
+            <p class="hint">설정 · 검색 {{ details[item.id].settings.retrieval_mode }}{{ details[item.id].settings.reranker ? ` (${details[item.id].settings.reranker})` : '' }} · 이미지 {{ details[item.id].settings.image_mode }}
               · 평가 {{ details[item.id].settings.verify ? '켬' : '끔' }} · 청크 {{ details[item.id].settings.k }}
               · 첫 글자 {{ seconds(details[item.id].ttft) }}</p>
           </template>

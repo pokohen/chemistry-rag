@@ -52,11 +52,15 @@ class AnswerSettings(BaseModel):
     verify: bool
     retrieval_mode: Literal["basic", "translate", "rerank"]
     k: int
+    # Server-side reranker, only in "rerank" mode (R10). Answers from before it
+    # have none, so they are never mistaken for an answer from another reranker.
+    reranker: str | None = None
 
 
 def resolved_settings(options: Config) -> AnswerSettings:
     return AnswerSettings(image_mode=options.image_mode, verify=options.verify == "on",
-                          retrieval_mode=options.retrieval_mode, k=options.final_k)
+                          retrieval_mode=options.retrieval_mode, k=options.final_k,
+                          reranker=options.reranker if options.retrieval_mode == "rerank" else None)
 
 
 def clip_answer(answer: str, limit: int) -> str:
@@ -140,6 +144,16 @@ class SharedEmbedder(Embedder):
             with self.lock:
                 vectors.extend(self.encoder.embed(texts[start:start + batch]))
         return vectors
+
+    def encode(self, texts, batch=16):
+        out = []
+        for start in range(0, len(texts), batch):
+            with self.lock:
+                part = self.encoder.encode(texts[start:start + batch])
+            if part is None:
+                return None
+            out.extend(part)
+        return out
 
 
 def create_app(config: Config | None = None, embedder: Embedder | None = None) -> FastAPI:
@@ -226,7 +240,7 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
             credentials = False
         return {"ok": True, "documents": documents, "chunks": chunks,
                 "embed_model": encoder.model, "credentials": credentials,
-                "defaults": resolved_settings(config).model_dump()}
+                "defaults": resolved_settings(config).model_dump(exclude_none=True)}
 
     @app.get("/api/search")
     def search(q: str = Query(min_length=1, max_length=8000), k: int | None = Query(None, ge=3, le=10)):
@@ -264,7 +278,7 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
             asked_at = datetime.now(timezone.utc)
             day = qalog.today(asked_at)
             ledger = new_ledger()
-            entry = {"question": question, "settings": settings.model_dump(), "status": "cancelled",
+            entry = {"question": question, "settings": settings.model_dump(exclude_none=True), "status": "cancelled",
                      "retrieval": {"mode": options.retrieval_mode}}
             answer_turn = {"turn": None, "parts": []}
 
@@ -334,7 +348,7 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                             emit({"type": "usage", "data": {
                                 "input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0,
                                 "cache_creation_input_tokens": 0, "turns": 0, "viewed": [], "elapsed": 0,
-                                "time_to_first_token": 0, "duplicate": True, "settings": settings.model_dump(),
+                                "time_to_first_token": 0, "duplicate": True, "settings": settings.model_dump(exclude_none=True),
                             }})
                             emit({"type": "done", "data": {}})
                             return
@@ -350,7 +364,7 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                                 # these settings normally produce, so it is not offered for reuse.
                                 degraded = bool(event["data"].get("retrieval", {}).get("fallbacks"))
                                 event = {**event, "data": {**event["data"],
-                                                           "settings": None if degraded else settings.model_dump()}}
+                                                           "settings": None if degraded else settings.model_dump(exclude_none=True)}}
                             emit(event)
                 except anthropic.APIStatusError as exc:
                     emit({"type": "error", "data": {"message": f"Claude 요청 실패 (HTTP {exc.status_code})"}})

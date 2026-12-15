@@ -22,6 +22,8 @@ class Config:
     retrieval_mode: str = "basic"  # basic | translate | rerank (R4)
     rerank_candidates: int = 30
     rerank_excerpt_tokens: int = 350  # text per candidate sent to the reranker
+    reranker: str = "sonnet"  # sonnet | m3 | m3_sonnet (R10)
+    m3_keep: int = 10  # m3_sonnet: candidates bge-m3 passes on to Sonnet
     image_mode: str = "auto"
     image_pages: int = 3
     verify: str = "on"
@@ -50,6 +52,11 @@ class Config:
         if not math.isfinite(budget) or budget < 0:
             raise ValueError("daily_budget_usd must be 0 (no limit) or a positive number.")
         values["daily_budget_usd"] = budget
+        if values.get("reranker", "sonnet") not in {"sonnet", "m3", "m3_sonnet"}:
+            raise ValueError("reranker must be sonnet, m3 or m3_sonnet.")
+        keep = values.get("m3_keep", 10)
+        if isinstance(keep, bool) or not isinstance(keep, int) or not 1 <= keep <= 60:
+            raise ValueError("m3_keep must be an integer between 1 and 60.")
         if not 1 <= int(values.get("rerank_candidates", 30)) <= 60:
             raise ValueError("rerank_candidates must be between 1 and 60 (the reranked pool size).")
         for name in ("images", "verify"):

@@ -8,6 +8,8 @@ vec_k: 20
 final_k: 6
 retrieval_mode: rerank  # basic | translate | rerank — rerank chosen by eval (docs/verification/R4-report.md)
 rerank_candidates: 30
+reranker: m3_sonnet  # sonnet | m3 | m3_sonnet: bge-m3 keeps m3_keep, then Sonnet (R10: golden R@1 94%, $0.013/q)
+m3_keep: 10
 image_mode: "auto"
 image_pages: 3
 verify: "on"

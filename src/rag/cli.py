@@ -73,6 +73,7 @@ def main() -> int:
     ingest.add_argument("paths", nargs="+")
     ingest.add_argument("--no-embed", action="store_true", help="Use deterministic fake vectors locally.")
     commands.add_parser("stats")
+    commands.add_parser("m3-backfill", help="Store bge-m3 rerank vectors for chunks indexed before they existed.")
     serve = commands.add_parser("serve")
     serve.add_argument("--port", type=int, default=8000)
     serve.add_argument("--reload", action="store_true")
@@ -83,6 +84,8 @@ def main() -> int:
     compare.add_argument("--config", type=Path, default=Path("config.yaml"))
     compare.add_argument("--out", type=Path, default=Path("eval/reports"))
     compare.add_argument("--limit", type=int)
+    compare.add_argument("--modes", default="basic,translate,rerank,m3,m3_sonnet",
+                         help="Comma-separated: basic, translate, rerank, m3, m3_sonnet, bge, bge_en, cascade, cascade_en.")
     ask = commands.add_parser("ask")
     ask.add_argument("question")
     image_options = ask.add_mutually_exclusive_group()
@@ -107,7 +110,8 @@ def main() -> int:
             return 0
         if args.command == "eval-retrieval":
             from rag.eval_retrieval import run as compare_retrieval
-            directory = compare_retrieval(args.config, [Path(p) for p in args.golden.split(",")], args.out, args.limit)
+            directory = compare_retrieval(args.config, [Path(p) for p in args.golden.split(",")], args.out, args.limit,
+                                          tuple(m.strip() for m in args.modes.split(",") if m.strip()))
             print(f"Report: {directory}")
             return 0
         if args.command == "eval":
@@ -126,6 +130,15 @@ def main() -> int:
                     stats(conn, config)
             else:
                 print("Total: 0 documents | 0 pages | 0 chunks | 0 figure pages")
+            return 0
+
+        if args.command == "m3-backfill":
+            from rag.rerank_m3 import backfill
+            embedder = BgeM3Embedder(config.embed_model)
+            with closing(open_db(config.db_path, embedder.model, config.embed_dim)) as conn:
+                total = conn.execute("SELECT count(*) FROM chunks").fetchone()[0]
+                done = backfill(conn, embedder, progress=lambda n: print(f"{n} chunks", flush=True))
+                print(f"Stored vectors for {done} chunks ({total} in the index).")
             return 0
 
         if args.command in {"ask", "search"}:
@@ -148,7 +161,8 @@ def main() -> int:
                                                               config.retrieval_mode)
                         if report["english"]:
                             print(f"English: {report['english']}")
-                        print(f"translate {report['translate_ms']} ms · rerank {report['rerank_ms']} ms"
+                        print(f"translate {report['translate_ms']} ms · m3 {report.get('m3_ms', 0)} ms"
+                              f" · rerank {report['rerank_ms']} ms"
                               + (f" · fallback: {', '.join(report['fallbacks'])}" if report["fallbacks"] else ""))
                         print_hits(hits)
                     return 0

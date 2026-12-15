@@ -6,6 +6,8 @@ export interface AnswerSettings {
   verify: boolean
   retrieval_mode: RetrievalMode
   k: number
+  /** Server-side reranker, only in "rerank" mode; absent on older answers. */
+  reranker?: string
 }
 export interface HistoryExchange {
   question: string
@@ -63,6 +65,9 @@ export interface RetrievalReport {
   english: string
   translate_ms: number
   rerank_ms: number
+  /** Which reranker ran in "rerank" mode: Claude, bge-m3, or bge-m3 then Claude. */
+  reranker?: 'sonnet' | 'm3' | 'm3_sonnet'
+  m3_ms?: number
   /** Stages that failed and were bypassed, e.g. ["rerank"]. */
   fallbacks: string[]
   usage: Record<string, Record<string, number>>

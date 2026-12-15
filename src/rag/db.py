@@ -51,6 +51,13 @@ CREATE TABLE IF NOT EXISTS page_images (
   PRIMARY KEY (document_id, page)
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+-- bge-m3 ColBERT (float16, tokens x 1024) and sparse (int32 ids, float32 weights) per chunk (R10)
+CREATE TABLE IF NOT EXISTS chunk_m3 (
+  chunk_id INTEGER PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE,
+  colbert BLOB NOT NULL,
+  sparse_ids BLOB NOT NULL,
+  sparse_weights BLOB NOT NULL
+);
 """
 
 
