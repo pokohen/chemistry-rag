@@ -1,0 +1,136 @@
+{
+  "model": "claude-sonnet-5-5",
+  "bge_model": "BAAI/bge-reranker-v2-m3",
+  "cascade_keep": 10,
+  "index": "data/rag.db",
+  "rerank_candidates": 30,
+  "final_k": 6,
+  "sets": {
+    "golden": {
+      "basic": {
+        "n": 35,
+        "recall@1": 0,
+        "recall@3": 0.14285714285714285,
+        "recall@6": 0.4,
+        "mrr": 0.12142857142857143
+      },
+      "translate": {
+        "n": 35,
+        "recall@1": 0.5142857142857142,
+        "recall@3": 0.8285714285714286,
+        "recall@6": 0.9142857142857143,
+        "mrr": 0.6880952380952381
+      },
+      "rerank": {
+        "n": 35,
+        "recall@1": 0.8285714285714286,
+        "recall@3": 1,
+        "recall@6": 1,
+        "mrr": 0.9095238095238095
+      },
+      "bge": {
+        "n": 35,
+        "recall@1": 0.4,
+        "recall@3": 0.7142857142857143,
+        "recall@6": 0.9142857142857143,
+        "mrr": 0.589047619047619
+      },
+      "bge_en": {
+        "n": 35,
+        "recall@1": 0.7428571428571429,
+        "recall@3": 0.8571428571428571,
+        "recall@6": 0.9428571428571428,
+        "mrr": 0.8161904761904762
+      },
+      "cascade": {
+        "n": 35,
+        "recall@1": 0.8571428571428571,
+        "recall@3": 1,
+        "recall@6": 1,
+        "mrr": 0.9285714285714286
+      },
+      "time_ms": {
+        "basic_mean": 258,
+        "translate_mean": 1280,
+        "rerank_mean": 2601,
+        "rerank_p90": 2887,
+        "bge_mean": 2446,
+        "cascade_sonnet_mean": 1595
+      },
+      "cost_per_question": {
+        "translate": 0.0011,
+        "rerank": 0.03872,
+        "cascade": 0.01302
+      },
+      "bge_keeps_answer_in_top10": 1.0,
+      "errors": {
+        "translate": 0,
+        "rerank": 0,
+        "cascade": 0
+      }
+    },
+    "golden_crosslang": {
+      "basic": {
+        "n": 10,
+        "recall@1": 0.6,
+        "recall@3": 0.8,
+        "recall@6": 0.9,
+        "mrr": 0.7
+      },
+      "translate": {
+        "n": 10,
+        "recall@1": 0.9,
+        "recall@3": 1,
+        "recall@6": 1,
+        "mrr": 0.95
+      },
+      "rerank": {
+        "n": 10,
+        "recall@1": 0.8,
+        "recall@3": 1,
+        "recall@6": 1,
+        "mrr": 0.8833333333333333
+      },
+      "bge": {
+        "n": 10,
+        "recall@1": 0.8,
+        "recall@3": 0.8,
+        "recall@6": 0.9,
+        "mrr": 0.8166666666666667
+      },
+      "bge_en": {
+        "n": 10,
+        "recall@1": 1,
+        "recall@3": 1,
+        "recall@6": 1,
+        "mrr": 1.0
+      },
+      "cascade": {
+        "n": 10,
+        "recall@1": 0.7,
+        "recall@3": 0.9,
+        "recall@6": 0.9,
+        "mrr": 0.7666666666666666
+      },
+      "time_ms": {
+        "basic_mean": 126,
+        "translate_mean": 1023,
+        "rerank_mean": 2410,
+        "rerank_p90": 2611,
+        "bge_mean": 2395,
+        "cascade_sonnet_mean": 1521
+      },
+      "cost_per_question": {
+        "translate": 0.00087,
+        "rerank": 0.0367,
+        "cascade": 0.01233
+      },
+      "bge_keeps_answer_in_top10": 0.9,
+      "errors": {
+        "translate": 0,
+        "rerank": 0,
+        "cascade": 0
+      }
+    }
+  }
+}
