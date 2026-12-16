@@ -15,6 +15,8 @@ export interface Exchange extends HistoryExchange {
   duplicateOf?: number
   turn: number
   hits: Hit[]
+  /** The search finished (its result may be empty), as opposed to stopped or failed before it. */
+  searched?: boolean
   citations: Citation[]
   pages: PageView[]
   usage?: Usage

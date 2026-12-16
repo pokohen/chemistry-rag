@@ -172,7 +172,7 @@ blockquote { border-left: 2px solid #abc1ae; padding-left: 8px; font-size: .77re
 }
 .examples button:hover { border-color: var(--green); }
 .results-layout {
-  display: grid; grid-template-columns: minmax(0, var(--column)); gap: 30px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 30px;
   padding: 26px var(--results-left) 150px;
 }
 .results-column { min-width: 0; }
@@ -191,7 +191,25 @@ blockquote { border-left: 2px solid #abc1ae; padding-left: 8px; font-size: .77re
 .answer { display: flow-root; }
 .answer a[href^="#citation-"] { display: inline-block; position: relative; min-width: 44px; text-align: center; }
 .answer a[href^="#citation-"]::after { content: ''; position: absolute; inset: 50% 0 auto; height: 44px; transform: translateY(-50%); }
-.more-answer { padding-inline: 14px; color: var(--green); border: 1px solid var(--line); border-radius: 22px; margin-block: 4px; }
+.text-toggle {
+  border: 0; background: transparent; padding: 0 2px; min-height: 44px; margin-block: 2px;
+  color: var(--green); font-size: .86rem; font-weight: 600; text-decoration: underline; text-underline-offset: 3px;
+}
+.text-toggle:hover { text-decoration-thickness: 2px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skeleton-list { list-style: none; margin: 4px 0 0; padding: 0; }
+.skeleton-row { display: flex; justify-content: space-between; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.skeleton-copy { flex: 1; display: grid; gap: 7px; }
+.sk { display: block; height: 11px; border-radius: 6px; background: linear-gradient(90deg, var(--soft) 25%, var(--line) 50%, var(--soft) 75%);
+  background-size: 200% 100%; animation: shimmer 1.3s linear infinite; }
+.sk-title { width: 72%; height: 14px; }
+.sk-meta { width: 42%; height: 9px; }
+.sk-line { width: 100%; }
+.sk-line.short { width: 64%; }
+.sk-thumb { flex: none; width: 44px; aspect-ratio: 3/4; height: auto; border-radius: 7px; }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
+.rail-empty { color: var(--muted); font-size: .84rem; padding: 12px 0; }
 .activity { display: flex; align-items: center; gap: 9px; width: fit-content; }
 .activity::before {
   content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--green);
@@ -226,7 +244,7 @@ blockquote { border-left: 2px solid #abc1ae; padding-left: 8px; font-size: .77re
 .debug > summary { cursor: pointer; min-height: 44px; align-content: center; color: var(--muted); font-size: .82rem; }
 .followup {
   position: fixed; bottom: 0; z-index: 2; left: var(--results-left);
-  width: min(var(--column), calc(100% - 2 * var(--results-left)));
+  width: calc(100% - 2 * var(--results-left));
   background: var(--paper); padding: 8px 0 max(10px, env(safe-area-inset-bottom));
 }
 .viewed-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 2px; color: var(--muted); font-size: .78rem; }
@@ -239,9 +257,11 @@ blockquote { border-left: 2px solid #abc1ae; padding-left: 8px; font-size: .77re
 .related li:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .related-rail { display: none; }
 @media (min-width: 1200px) {
-  .results-layout { grid-template-columns: minmax(0, var(--column)) minmax(300px, 400px); align-items: start; }
+  /* the rail is fixed to the right edge; answers take all the width left of it */
+  .results-layout { --rail-width: clamp(320px, 26vw, 420px); padding-right: calc(var(--rail-width) + var(--results-left) + 30px); }
   .related-rail {
-    display: block; position: sticky; top: 100px; max-height: calc(100dvh - 120px); overflow: auto;
+    display: block; position: fixed; z-index: 2; right: var(--results-left); width: var(--rail-width);
+    top: calc(var(--header-height, 66px) + 20px); bottom: 20px; overflow: auto;
     min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper);
     padding: 0 16px 8px; overscroll-behavior: contain;
   }
@@ -256,7 +276,7 @@ blockquote { border-left: 2px solid #abc1ae; padding-left: 8px; font-size: .77re
   .related.rail .viewed-line { gap: 4px; }
   .related.rail .viewed-chip { min-height: 32px; padding: 3px 10px; font-size: .72rem; }
   /* keep the follow-up box inside the answer column, clear of the rail */
-  .followup { width: min(var(--column), calc(100% - 2 * var(--results-left) - 430px)); }
+  .followup { width: calc(100% - 2 * var(--results-left) - var(--rail-width, 360px) - 30px); }
 }
 .overlay {
   border: 0; padding: 0; background: var(--paper); color: var(--ink);

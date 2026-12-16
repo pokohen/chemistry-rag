@@ -59,8 +59,26 @@ const byId = (id?: number) => exchanges.value.find(entry => entry.id === id)
 const original = (entry: Exchange) => byId(entry.duplicateOf) ?? entry
 // The rail follows the answer last asked or whose footnote was clicked.
 const railEntry = computed(() => byId(selected.value) ?? exchanges.value.at(-1))
+// The answer being produced has no pages yet: the rail shows placeholders.
+const railSearching = computed(() => !!controller.value && railEntry.value?.id === exchanges.value.length
+  && !original(railEntry.value).searched && !original(railEntry.value).hits.length)
+// Announced from a region that outlives the skeleton.
+const railStatus = computed(() => {
+  if (!railEntry.value) return ''
+  if (railSearching.value) return '관련 페이지를 찾는 중'
+  const count = original(railEntry.value).hits.length
+  return count ? `관련 페이지 ${count}개를 찾았어요.` : railEmpty.value
+})
+const railEmpty = computed(() => railEntry.value && original(railEntry.value).searched
+  ? '찾은 페이지가 없어요.' : '검색이 끝나기 전에 멈춰서 관련 페이지가 없어요.')
+// The fixed rail starts under the sticky header, whatever its height.
+const header = ref<HTMLElement>()
+let headerObserver: ResizeObserver | undefined
 
 onMounted(() => {
+  headerObserver = new ResizeObserver(() => document.documentElement.style.setProperty(
+    '--header-height', `${header.value?.offsetHeight ?? 0}px`))
+  if (header.value) headerObserver.observe(header.value)
   window.addEventListener('pagehide', resetConversation)
   wideQuery.addEventListener('change', onWide)
   fetch('/api/health').then(response => response.json()).then(data => {
@@ -77,6 +95,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  headerObserver?.disconnect()
   window.removeEventListener('pagehide', resetConversation)
   wideQuery.removeEventListener('change', onWide)
   controller.value?.abort()
@@ -134,7 +153,7 @@ async function submit(value: string, force = false, mode = imageMode.value) {
         case 'duplicate': entry.duplicateOf = earlier[event.data.index]?.id; break
         case 'retrieval': entry.retrieval = event.data; break
         case 'done': entry.completed = true; break
-        case 'hits': entry.hits = event.data; break
+        case 'hits': entry.hits = event.data; entry.searched = true; break
         case 'page_view':
           entry.pages.push(event.data)
           if (event.data.mode === 'tool') entry.viewing = event.data
@@ -208,7 +227,7 @@ async function revealCitation(id: number, moveFocus: boolean) {
 </script>
 
 <template>
-  <header class="search-header" :class="{ 'has-results': exchanges.length }">
+  <header ref="header" class="search-header" :class="{ 'has-results': exchanges.length }">
     <button v-if="exchanges.length" class="brand" aria-label="문서 탐구실 새 대화" @click="resetConversation">
       <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
       <span>문서 탐구실</span>
@@ -264,10 +283,24 @@ async function revealCitation(id: number, moveFocus: boolean) {
           @submit="submit(followup)" @stop="controller?.abort()" />
       </div>
     </section>
-    <aside v-if="wide && railEntry && original(railEntry).hits.length" class="related-rail" aria-labelledby="rail-heading">
-      <ResultList :key="railEntry.id" :entry="original(railEntry)" :question="railEntry.question" :list-id="railEntry.id"
+    <p v-if="wide" class="visually-hidden" role="status">{{ railStatus }}</p>
+    <!-- keyed: another answer's pages start at the top of the rail -->
+    <aside v-if="wide && railEntry" :key="railEntry.id" class="related-rail" aria-labelledby="rail-heading">
+      <ResultList v-if="original(railEntry).hits.length" :entry="original(railEntry)"
+        :question="railEntry.question" :list-id="railEntry.id"
         variant="rail" :focused="selected === railEntry.id ? focused : undefined"
         :focus-tick="selected === railEntry.id ? focusTick : undefined" @open="page => lightbox?.open(page)" />
+      <section v-else class="related rail" :aria-busy="railSearching">
+        <h2 id="rail-heading">관련 페이지</h2>
+        <p class="rail-question">{{ railEntry.question }}</p>
+        <ul v-if="railSearching" class="skeleton-list" aria-hidden="true">
+          <li v-for="n in 5" :key="n" class="skeleton-row">
+            <span class="skeleton-copy"><i class="sk sk-title"></i><i class="sk sk-meta"></i><i class="sk sk-line"></i><i class="sk sk-line short"></i></span>
+            <i class="sk sk-thumb"></i>
+          </li>
+        </ul>
+        <p v-else class="rail-empty">{{ railEmpty }}</p>
+      </section>
     </aside>
   </main>
 

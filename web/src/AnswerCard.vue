@@ -9,12 +9,13 @@ import type { Exchange } from './exchange'
 const props = defineProps<{ entry: Exchange; active: boolean; highlighted: boolean; }>()
 const emit = defineEmits<{ open: [page: Page]; citation: [event: MouseEvent] }>()
 const answer = ref<HTMLElement>()
-const expanded = ref(false)
+const expanded = ref(true)  // answers start open; the reader can fold a long one
 const long = ref(false)
 const html = computed(() => renderAnswer(props.entry.answer, props.entry.citations))
 const collapsed = computed(() => long.value && !expanded.value)
-// A retry starts the answer over: drop the "more" toggle of the earlier attempt.
-watch(() => props.entry.answer === '', empty => { if (empty) { long.value = false; expanded.value = false } })
+// A retry starts the answer over, open again. Watch the attempts, not the empty
+// text: the reset and the new text can arrive in one batch.
+watch(() => props.entry.previous?.length, () => { expanded.value = true })
 const number = new Intl.NumberFormat('ko-KR')
 watch(answer, (node, _, onCleanup) => {
   if (!node) return
@@ -57,8 +58,8 @@ function revealFocusedLink(event: FocusEvent) {
       <div ref="answer" class="answer" v-html="html" @click="emit('citation', $event)"
         @focusin="revealFocusedLink"></div>
     </div>
-    <button v-if="long" class="quiet more-answer" :aria-expanded="expanded"
-      :aria-controls="`answer-text-${entry.id}`" @click="expanded = !expanded">{{ expanded ? '접기' : '더 보기' }}</button>
+    <button v-if="long && entry.answer" type="button" class="text-toggle" :aria-expanded="expanded"
+      :aria-controls="`answer-text-${entry.id}`" @click="expanded = !expanded">{{ expanded ? '답변 접기' : '답변 펼치기' }}</button>
     <p v-if="entry.notice" class="notice" role="status">{{ entry.notice }}</p>
     <div v-if="entry.citations.length" class="source-chips" aria-label="인용 페이지">
       <button v-for="cite in entry.citations" :key="cite.number"
