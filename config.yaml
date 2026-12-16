@@ -20,7 +20,7 @@ duplicate_threshold: 0.977
 max_retries: 1
 # Stop answering for the rest of the (Korean) day once the logged cost reaches this (0 = no limit).
 # With ADMIN_LOGIN_SHA256 set in .env, the whole site also asks for the admin login until then.
-daily_budget_usd: 10
+daily_budget_usd: 5
 db_path: data/rag.db
 section_maps:
   LibreTexts_OrgChemI_ch1_Structure_and_Bonding.pdf:
