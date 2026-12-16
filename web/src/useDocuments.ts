@@ -18,7 +18,9 @@ export function useDocuments() {
 
   async function refresh() {
     const response = await fetch('/api/documents')
-    if (!response.ok) throw new Error('문서 목록을 불러오지 못했습니다.')
+    // The site locked (daily budget): polling on would reopen the login prompt every time.
+    if (response.status === 401) clearInterval(timer)
+    if (!response.ok) throw new Error(await responseError(response, '문서 목록을 불러오지 못했습니다.'))
     documents.value = await response.json()
   }
 

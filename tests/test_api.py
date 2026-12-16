@@ -169,7 +169,7 @@ def test_health_reports_only_credential_presence(tmp_path, monkeypatch):
     with TestClient(create_app(config_for(tmp_path), FakeEmbedder())) as client:
         response = client.get("/api/health")
         assert response.json() == {"ok": True, "documents": 0, "chunks": 0,
-                                   "embed_model": "fake", "credentials": True,
+                                   "embed_model": "fake", "budget_lock": False, "credentials": True,
                                    "defaults": {"image_mode": "auto", "verify": True, "retrieval_mode": "basic", "k": 6}}
         assert key not in response.text
         assert "npm run build" in client.get("/").text
@@ -374,7 +374,7 @@ def test_concurrent_questions_cannot_both_pass_a_nearly_spent_budget(tmp_path, m
         second = ask_events(client, "둘째 질문")  # 0.6 spent + 0.5 held by the first >= 1.0
         release.set()
         thread.join(5)
-    assert second[0][0] == "error" and "한도" in second[0][1]["message"]
+    assert second[0][0] == "error" and "잠시 후" in second[0][1]["message"]
     assert first["events"][-1][0] == "done"
 
 

@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import re
 import queue
 import shutil
@@ -19,6 +20,7 @@ from uuid import uuid4
 
 import anthropic
 import pymupdf
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
@@ -29,6 +31,7 @@ from rag.db import allocate_document_id, open_db
 from rag.embed import BgeM3Embedder, Embedder
 from rag.generate import REFUSAL_MESSAGE, answer_events, claude_client
 from rag.ingest import ingest_pdf
+from rag.lock import LOGIN_HASH_ENV, BudgetLock, valid_hash
 from rag import qalog
 from rag.graph import new_ledger
 from rag.pricing import stage_cost
@@ -164,14 +167,24 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
     budget_lock = Lock()
     reservations: dict[int, tuple[str, float]] = {}  # request id -> (Korean day, held amount)
 
-    def admit(token: int, day: str, budget: float) -> bool:
-        """Check the day's spend plus answers in progress, and hold a share for this one."""
+    unrecorded: dict[str, float] = {}  # Korean day -> cost whose log entry could not be written
+
+    def spent(day: str) -> float:
+        return qalog.day_cost(log_path, day) + unrecorded.get(day, 0.0)
+
+    def admit(token: int, day: str, budget: float) -> str | None:
+        """Check the day's spend plus answers in progress, and hold a share for this one.
+
+        Returns why the question is refused, or None when it may run.
+        """
         with budget_lock:
-            held = sum(amount for held_day, amount in reservations.values() if held_day == day)
-            if qalog.day_cost(log_path, day) + held >= budget:
-                return False
+            cost = spent(day)
+            if cost >= budget:
+                return f"오늘 사용 한도(${budget:g})에 도달했어요. 내일 다시 질문해 주세요."
+            if cost + sum(amount for held_day, amount in reservations.values() if held_day == day) >= budget:
+                return "오늘 사용 한도가 거의 찼고, 다른 답변을 만드는 중이에요. 잠시 후 다시 질문해 주세요."
             reservations[token] = (day, BUDGET_RESERVE_USD)
-            return True
+            return None
     dist = (config.data_dir.parent / "web" / "dist").resolve()
 
     def connect():
@@ -227,6 +240,13 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
         CORSMiddleware, allow_origins=["http://localhost:5173"],
         allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"],
     )
+    load_dotenv()
+    budget_limit = config.daily_budget_usd
+    login_hash = valid_hash(os.environ.get(LOGIN_HASH_ENV))
+    if budget_limit and not login_hash:
+        LOG.warning("%s is not set: the site stays open after the daily budget is spent", LOGIN_HASH_ENV)
+    app.add_middleware(BudgetLock, login_hash=login_hash,
+                       spent_out=lambda: budget_limit > 0 and spent(qalog.today()) >= budget_limit)
 
     @app.get("/api/health")
     def health():
@@ -240,6 +260,7 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
             credentials = False
         return {"ok": True, "documents": documents, "chunks": chunks,
                 "embed_model": encoder.model, "credentials": credentials,
+                "budget_lock": bool(budget_limit and login_hash),
                 "defaults": resolved_settings(config).model_dump(exclude_none=True)}
 
     @app.get("/api/search")
@@ -255,6 +276,7 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
         question = body.question.strip()
         if not question:
             raise HTTPException(422, "질문을 입력해 주세요.")
+        admin = getattr(request.state, "admin", False)
         translate = body.translate
         options = replace(
             config, final_k=body.k or config.final_k, image_mode=body.image_mode or config.image_mode,
@@ -324,13 +346,16 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
                     qalog.record(log_path, entry, now=asked_at)
                 except Exception:
                     LOG.exception("Could not write the question log")
+                    with budget_lock:  # still counts against the day
+                        unrecorded[day] = unrecorded.get(day, 0.0) + entry["cost_usd"]
 
             def produce():
                 try:
                     budget = options.daily_budget_usd
-                    if budget and not admit(id(entry), day, budget):
-                        emit({"type": "error", "data": {
-                            "message": f"오늘 사용 한도(${budget:g})에 도달했어요. 내일 다시 질문해 주세요."}})
+                    # The admin may go on past the limit that locked the site.
+                    refused = admit(id(entry), day, budget) if budget and not admin else None
+                    if refused:
+                        emit({"type": "error", "data": {"message": refused}})
                         entry["status"] = "budget"  # not a failure of the answer pipeline
                         return
                     # Reuse only answers made with the same settings; changing a
@@ -404,7 +429,7 @@ def create_app(config: Config | None = None, embedder: Embedder | None = None) -
     def logs(limit: int = Query(30, ge=1, le=200), before: int | None = Query(None, ge=1, le=2**63 - 1)):
         budget = config.daily_budget_usd
         return {"items": qalog.list_entries(log_path, limit, before),
-                "budget": {"day": qalog.today(), "spent": qalog.day_cost(log_path), "limit": budget}}
+                "budget": {"day": qalog.today(), "spent": spent(qalog.today()), "limit": budget}}
 
     @app.get("/api/logs/summary")
     def logs_summary(days: int = Query(14, ge=1, le=90)):
